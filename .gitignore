@@ -1,0 +1,14 @@
+# Rust build artifacts
+target/
+
+# Distribution & runtime data
+dist/
+backup/
+backups/
+*.bak
+
+# Database & environment
+*.db
+*.sqlite
+*.sqlite3
+.env

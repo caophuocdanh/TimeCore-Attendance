@@ -1,0 +1,9 @@
+pub mod attendance;
+pub mod audit;
+pub mod backups;
+pub mod dashboard;
+pub mod departments;
+pub mod devices;
+pub mod employees;
+pub mod reports;
+pub mod settings;

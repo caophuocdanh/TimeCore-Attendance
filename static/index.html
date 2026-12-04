@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TimeCore Attendance - Hệ thống Quản lý Chấm công</title>
+  <link rel="stylesheet" href="/css/style.css" />
+  <script>document.documentElement.setAttribute('data-theme', localStorage.getItem('cc_theme') || 'blue');</script>
+</head>
+<body>
+  <!-- Popup Toast nổi góc phải -->
+  <div id="toast-container" class="toast-container"></div>
+
+  <div class="app-layout">
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <span class="sidebar-brand-icon">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2">
+            <circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15.5 14"></polyline>
+          </svg>
+        </span>
+        <span>TimeCore</span>
+      </div>
+      <nav class="sidebar-nav">
+        <button class="nav-item active" data-page="dashboard">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9"/><rect x="14" y="3" width="7" height="5"/><rect x="14" y="12" width="7" height="9"/><rect x="3" y="16" width="7" height="5"/></svg>
+          Tổng quan
+        </button>
+        <button class="nav-item" data-page="departments">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/></svg>
+          Phòng ban
+        </button>
+        <button class="nav-item" data-page="employees">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+          Nhân viên
+        </button>
+        <button class="nav-item" data-page="attendance">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+          Dữ liệu công
+        </button>
+        <button class="nav-item" data-page="reports">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          Báo cáo &amp; Excel
+        </button>
+        <button class="nav-item" data-page="devices">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg>
+          Máy chấm công
+        </button>
+        <button class="nav-item" data-page="backup-sync">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+          Backup &amp; Đồng bộ
+        </button>
+        <button class="nav-item admin-only" data-page="audit-logs">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/></svg>
+          Nhật ký hệ thống
+        </button>
+        <button class="nav-item" data-page="settings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          Cài đặt &amp; Tài khoản
+        </button>
+      </nav>
+      <div class="sidebar-footer">
+        Phiên bản: <strong id="sidebar-version" style="color:#e2e8f0">...</strong>
+      </div>
+    </aside>
+
+    <div class="main-area">
+      <header class="topbar">
+        <div class="topbar-title" id="page-title">Tổng quan hệ thống</div>
+        <div class="topbar-user">
+          <span id="current-user-label">...</span>
+          <span id="current-role-badge" class="role-pill role-user">user</span>
+          <button class="btn btn-secondary btn-sm" id="btn-open-change-pw">Đổi mật khẩu</button>
+          <button class="btn btn-secondary btn-sm" id="btn-logout">Đăng xuất</button>
+        </div>
+      </header>
+
+      <div class="workspace-body">
+        <main class="content">
+          <!-- 1. DASHBOARD -->
+          <section id="page-dashboard" class="page">
+            <div class="stats-grid">
+              <div class="stat-box">
+                <div class="stat-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h6v6H9z"/></svg></div>
+                <div>
+                  <div class="stat-label">Máy chấm công (Bật / Tổng)</div>
+                  <div class="stat-value" id="stat-devices">0 / 0</div>
+                </div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg></div>
+                <div>
+                  <div class="stat-label">Nhân viên / Phòng ban</div>
+                  <div class="stat-value" id="stat-employees">0 / 0</div>
+                </div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></div>
+                <div style="flex:1;">
+                  <div class="stat-label">Chấm công hôm nay (Lượt / NV)</div>
+                  <div class="stat-value" id="stat-today">0 / 0</div>
+                  <div class="kpi-progress"><div class="kpi-progress-bar" id="stat-today-bar" style="width:0%"></div></div>
+                </div>
+              </div>
+              <div class="stat-box">
+                <div class="stat-icon"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg></div>
+                <div>
+                  <div class="stat-label">Mốc giờ Vào/Ra</div>
+                  <div class="stat-value" id="stat-split-time" style="font-size:16px">12:00</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">Thao tác đồng bộ nhanh</div>
+                <div class="form-row">
+                  <button class="btn btn-primary" id="btn-quick-sync-emp">Tải nhân viên tất cả máy</button>
+                  <button class="btn btn-success" id="btn-quick-sync-all">Tải công tất cả máy</button>
+                  <button class="btn btn-secondary" id="btn-quick-export-report">Xuất báo cáo</button>
+                </div>
+              </div>
+              <div id="dash-schedule-info" style="font-size: 13px; color: var(--muted);"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">Quy trình sử dụng phần mềm cơ bản</div>
+                <span style="font-size:12px; color:var(--muted);">Hướng dẫn thao tác nhanh hàng ngày</span>
+              </div>
+              <div class="workflow-steps">
+                <div class="workflow-step">
+                  <div class="workflow-step-head">
+                    <span class="workflow-num">1</span>
+                    <span class="workflow-title">Tải tất cả nhân viên</span>
+                  </div>
+                  <div class="workflow-desc">Kiểm tra máy chấm công Online rồi bấm <strong>Tải nhân viên tất cả máy</strong> để đồng bộ hồ sơ &amp; vân tay về phần mềm.</div>
+                  <button type="button" class="workflow-link" onclick="document.querySelector('.nav-item[data-page=employees]')?.click()">Mở Nhân viên →</button>
+                </div>
+                <div class="workflow-step">
+                  <div class="workflow-step-head">
+                    <span class="workflow-num">2</span>
+                    <span class="workflow-title">Tải dữ liệu công</span>
+                  </div>
+                  <div class="workflow-desc">Bấm <strong>Tải công tất cả máy</strong> (hoặc bật <em>Lịch tự động tải công</em> trong Cài đặt) để lấy dữ liệu quẹt thẻ/vân tay mới nhất.</div>
+                  <button type="button" class="workflow-link" onclick="document.querySelector('.nav-item[data-page=devices]')?.click()">Mở Máy chấm công →</button>
+                </div>
+                <div class="workflow-step">
+                  <div class="workflow-step-head">
+                    <span class="workflow-num">3</span>
+                    <span class="workflow-title">Kiểm tra &amp; Bổ sung</span>
+                  </div>
+                  <div class="workflow-desc">Xem <strong>Cảnh báo thiếu lượt hôm nay</strong> hoặc vào mục <em>Dữ liệu công</em> để đối chiếu, bổ sung giờ chấm công nếu thiếu.</div>
+                  <button type="button" class="workflow-link" onclick="document.querySelector('.nav-item[data-page=attendance]')?.click()">Mở Dữ liệu công →</button>
+                </div>
+                <div class="workflow-step">
+                  <div class="workflow-step-head">
+                    <span class="workflow-num">4</span>
+                    <span class="workflow-title">Xuất báo cáo Excel</span>
+                  </div>
+                  <div class="workflow-desc">Vào <em>Báo cáo &amp; Xuất Excel</em>, chọn loại báo cáo phù hợp (<strong>Theo ngày</strong>, <strong>Theo tháng</strong>, hoặc <strong>Từng nhân viên</strong>) để xuất file.</div>
+                  <button type="button" class="workflow-link" onclick="document.querySelector('.nav-item[data-page=reports]')?.click()">Mở Báo cáo →</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="dashboard-split">
+              <div class="card">
+                <div class="card-header"><div class="card-title">Lượt chấm công 7 ngày gần nhất</div></div>
+                <div class="chart-bars" id="dash-chart"></div>
+              </div>
+
+              <div class="card">
+                <div class="card-header"><div class="card-title">Cảnh báo thiếu lượt hôm nay</div></div>
+                <div class="table-wrap">
+                  <table>
+                    <thead><tr><th>Mã NV</th><th>Họ tên</th><th>Trạng thái</th></tr></thead>
+                    <tbody id="dash-missing-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2. DEVICES -->
+          <section id="page-devices" class="page hidden">
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">Danh sách Máy chấm công</div>
+                <div class="form-row">
+                  <div class="view-toggle">
+                    <button class="btn btn-sm active" id="btn-dev-view-grid" title="Hiển thị dạng lưới (Grid)">Grid</button>
+                    <button class="btn btn-sm" id="btn-dev-view-list" title="Hiển thị dạng bảng (List)">List</button>
+                  </div>
+                  <button class="btn btn-secondary" id="btn-check-all-online">Kiểm tra Online</button>
+                  <button class="btn btn-secondary admin-only" id="btn-scan-devices">Quét MCC (4370)</button>
+                  <button class="btn btn-primary admin-only" id="btn-add-device">+ Thêm máy</button>
+                </div>
+              </div>
+              <div id="devices-grid" class="devices-grid"></div>
+              <div class="table-wrap hidden" id="devices-list-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>ID</th>
+                      <th>Tên máy</th>
+                      <th>IP / Domain</th>
+                      <th>Port</th>
+                      <th>Hệ máy</th>
+                      <th>Kích hoạt</th>
+                      <th>Kết nối / Online</th>
+                      <th>Lần tải cuối</th>
+                      <th>Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody id="devices-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <!-- 3. BACKUP & SYNC (MENU RIÊNG) -->
+          <section id="page-backup-sync" class="page hidden">
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">Backup Dữ liệu SQL</div>
+                <div class="form-row">
+                  <button class="btn btn-secondary admin-only" id="btn-download-db-2">Tải sao lưu SQLite (.db)</button>
+                  <button class="btn btn-primary" id="btn-manual-backup-modal">+ Backup máy thủ công</button>
+                  <button class="btn btn-secondary" id="btn-backup-all-devices">Backup tất cả máy</button>
+                  <button class="btn btn-secondary btn-sm" id="btn-refresh-backups">Làm mới</button>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Thời gian</th><th>Máy gốc</th><th>Hệ máy</th><th>Số NV</th><th>Số vân tay</th><th>Nguồn</th><th>Thao tác</th></tr>
+                  </thead>
+                  <tbody id="backups-tbody"></tbody>
+                </table>
+              </div>
+              <div class="pagination" id="backups-pagination"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">Đồng bộ Dữ liệu &amp; Lịch sử đồng bộ</div>
+                <div class="form-row">
+                  <button class="btn btn-secondary" id="btn-sync-multi-emp">Tải NV nhiều máy</button>
+                  <button class="btn btn-success" id="btn-sync-all-logs">Tải công tất cả máy</button>
+                  <button class="btn btn-secondary btn-sm" id="btn-refresh-histories">Làm mới</button>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Thời gian</th><th>Máy</th><th>Loại</th><th>Nguồn</th><th>Kết quả</th><th>Chi tiết</th></tr>
+                  </thead>
+                  <tbody id="histories-tbody"></tbody>
+                </table>
+              </div>
+              <div class="pagination" id="histories-pagination"></div>
+            </div>
+          </section>
+
+          <!-- 4. DEPARTMENTS -->
+          <section id="page-departments" class="page hidden">
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">Quản lý Phòng ban</div>
+                <button class="btn btn-primary" id="btn-add-dept">+ Thêm phòng ban</button>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>ID</th><th>Tên phòng ban</th><th>Mô tả</th><th>Số nhân viên</th><th>Thao tác</th></tr>
+                  </thead>
+                  <tbody id="departments-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <!-- 5. EMPLOYEES -->
+          <section id="page-employees" class="page hidden">
+            <div class="card">
+              <div class="tabs">
+                <button class="tab-btn active" id="tab-emp-active" data-emp-tab="active">Nhân viên hiện tại</button>
+                <button class="tab-btn admin-only" id="tab-emp-deleted" data-emp-tab="deleted">Danh sách đã xóa (<span id="deleted-emp-count">0</span>)</button>
+              </div>
+
+              <div class="card-header">
+                <div class="form-row">
+                  <input type="text" id="emp-search" placeholder="Tìm mã NV hoặc họ tên..." />
+                  <select id="emp-dept-filter"><option value="">Tất cả phòng ban</option></select>
+                  <button class="btn btn-secondary" id="btn-search-emp">Tìm kiếm</button>
+                </div>
+                <div class="form-row" id="emp-actions-active">
+                  <button class="btn btn-secondary" id="btn-emp-fetch-device">Tải nhân viên từ máy</button>
+                  <button class="btn btn-success" id="btn-export-emps">Xuất Excel NV</button>
+                  <button class="btn btn-secondary" id="btn-push-selected-emps">Đồng bộ lên máy MCC</button>
+                  <button class="btn btn-danger admin-only" id="btn-bulk-delete-emps">Xóa nhân viên</button>
+                  <button class="btn btn-primary" id="btn-add-emp">+ Thêm nhân viên</button>
+                </div>
+                <div class="form-row hidden" id="emp-actions-deleted">
+                  <button class="btn btn-danger admin-only" id="btn-delete-trash-on-dev">Xóa NV đã chọn trên máy MCC</button>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th><input type="checkbox" id="chk-all-emps" /></th>
+                      <th>Ảnh</th>
+                      <th>Mã NV (ID)</th>
+                      <th>Họ và tên / Tên MCC</th>
+                      <th>Phòng ban</th>
+                      <th>Quyền MCC</th>
+                      <th>Mã thẻ</th>
+                      <th class="admin-only">Mật khẩu MCC</th>
+                      <th>Vân tay</th>
+                      <th>Trạng thái</th>
+                      <th>Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody id="employees-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <!-- 6. ATTENDANCE LOGS -->
+          <section id="page-attendance" class="page hidden">
+            <div class="card">
+              <div class="card-header">
+                <div class="form-row">
+                  <div><label style="font-size:12px">Từ ngày</label><input type="date" id="log-from" /></div>
+                  <div><label style="font-size:12px">Đến ngày</label><input type="date" id="log-to" /></div>
+                  <div><label style="font-size:12px">Mã / Tên NV</label><input type="text" id="log-emp" placeholder="Tất cả" /></div>
+                  <button class="btn btn-secondary" id="btn-filter-logs">Lọc dữ liệu</button>
+                </div>
+                <div class="form-row">
+                  <button class="btn btn-success" id="btn-att-fetch-logs">Tải chấm công</button>
+                  <button class="btn btn-primary admin-only" id="btn-add-log">+ Nhập công thủ công</button>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th>Mã NV</th><th>Họ tên</th><th>Phòng ban</th><th>Thời gian chấm</th><th>Nguồn / Máy</th><th>Ghi chú</th><th class="admin-only">Thao tác</th></tr>
+                  </thead>
+                  <tbody id="logs-tbody"></tbody>
+                </table>
+              </div>
+              <div class="pagination" id="logs-pagination"></div>
+            </div>
+          </section>
+
+          <!-- 7. REPORTS -->
+          <section id="page-reports" class="page hidden">
+            <div class="card">
+              <div class="tabs">
+                <button class="tab-btn active" data-report-tab="daily">Báo cáo theo ngày</button>
+                <button class="tab-btn" data-report-tab="monthly">Báo cáo theo tháng</button>
+                <button class="tab-btn" data-report-tab="employee">Theo từng nhân viên (Tháng)</button>
+              </div>
+
+              <div id="report-tab-daily" class="report-panel">
+                <div class="form-row" style="margin-bottom: 14px;">
+                  <div><label style="font-size:12px">Từ ngày</label><input type="date" id="rep-daily-from" /></div>
+                  <div><label style="font-size:12px">Đến ngày</label><input type="date" id="rep-daily-to" /></div>
+                  <div><label style="font-size:12px">Phòng ban</label><select id="rep-daily-dept"><option value="">Tất cả</option></select></div>
+                  <button class="btn btn-primary" id="btn-view-daily">Xem báo cáo</button>
+                  <button class="btn btn-success" id="btn-export-daily">Xuất Excel (.xlsx)</button>
+                </div>
+                <div class="table-wrap"><table id="rep-daily-table"></table></div>
+              </div>
+
+              <div id="report-tab-monthly" class="report-panel hidden">
+                <div class="form-row" style="margin-bottom: 14px;">
+                  <div><label style="font-size:12px">Chọn tháng</label><input type="month" id="rep-monthly-month" /></div>
+                  <div><label style="font-size:12px">Phòng ban</label><select id="rep-monthly-dept"><option value="">Tất cả</option></select></div>
+                  <button class="btn btn-primary" id="btn-view-monthly">Xem báo cáo</button>
+                  <button class="btn btn-success" id="btn-export-monthly">Xuất Excel (.xlsx)</button>
+                </div>
+                <div class="table-wrap"><table id="rep-monthly-table"></table></div>
+              </div>
+
+              <div id="report-tab-employee" class="report-panel hidden">
+                <div class="multi-emp-box">
+                  <div class="multi-emp-toolbar">
+                    <select id="rep-emp-dept"><option value="">Tất cả phòng ban</option></select>
+                    <input type="text" id="rep-emp-filter" placeholder="Tìm nhanh nhân viên..." />
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-emp-select-all">Chọn tất cả</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="btn-emp-clear-all">Bỏ chọn</button>
+                    <span id="rep-emp-count" style="font-size: 12px; color: var(--muted);">Đã chọn: 0 nhân viên</span>
+                  </div>
+                  <div id="rep-emp-list" class="multi-emp-list"></div>
+                </div>
+                <div class="form-row" style="margin-bottom: 14px;">
+                  <div><label style="font-size:12px">Chọn tháng</label><input type="month" id="rep-emp-month" /></div>
+                  <button class="btn btn-primary" id="btn-view-emp">Xem báo cáo</button>
+                  <button class="btn btn-success" id="btn-export-emp">Xuất Excel (Mỗi NV 1 file)</button>
+                </div>
+                <div id="rep-emp-results"></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- 8. SETTINGS & USERS (3 NHÓM RÕ RÀNG, 4 CỘT RESPONSIVE) -->
+          <section id="page-settings" class="page hidden">
+            <div class="card">
+              <div class="card-header">
+                <div class="card-title">Giao diện &amp; Màu sắc (Cá nhân)</div>
+              </div>
+              <p style="font-size:13px; color:var(--muted); margin-bottom:12px;">Chọn bảng màu chủ đạo cho giao diện làm việc của bạn (áp dụng ngay lập tức):</p>
+              <div class="theme-picker" id="theme-picker">
+                <button type="button" class="theme-swatch" data-theme-val="blue"><span class="theme-dot" style="background:#1d63b8;"></span>Xanh dương</button>
+                <button type="button" class="theme-swatch" data-theme-val="green"><span class="theme-dot" style="background:#15803d;"></span>Xanh lá</button>
+                <button type="button" class="theme-swatch" data-theme-val="red"><span class="theme-dot" style="background:#dc2626;"></span>Đỏ</button>
+                <button type="button" class="theme-swatch" data-theme-val="orange"><span class="theme-dot" style="background:#ea580c;"></span>Cam</button>
+                <button type="button" class="theme-swatch" data-theme-val="yellow"><span class="theme-dot" style="background:#ca8a04;"></span>Vàng</button>
+                <button type="button" class="theme-swatch" data-theme-val="purple"><span class="theme-dot" style="background:#7c3aed;"></span>Tím</button>
+              </div>
+            </div>
+
+            <div class="card admin-only" id="settings-card">
+              <div class="card-header">
+                <div class="card-title">Cấu hình Hệ thống, Scheduler &amp; Backup (Admin)</div>
+                <button type="button" class="btn btn-secondary btn-sm" id="btn-download-db">Tải bản sao lưu SQLite (.db)</button>
+              </div>
+              <form id="settings-form">
+                <div class="settings-section">
+                  <div class="settings-section-title">1. Cấu hình Hệ thống chung</div>
+                  <div class="form-grid-4">
+                    <div class="form-group"><label>Mốc giờ chia Vào / Ra (HH:MM)</label><input type="time" id="set-split-time" class="w-full" value="12:00" required /></div>
+                    <div class="form-group"><label>Tên đơn vị</label><input type="text" id="set-company" class="w-full" /></div>
+                    <div class="form-group"><label>Tự đóng kết nối (phút nhàn rỗi)</label><input type="number" id="set-idle-timeout" class="w-full" min="0" value="5" /></div>
+                    <div class="form-group"><label>Phân trang lịch sử (Limit)</label><input type="number" id="set-history-limit" class="w-full" min="5" max="200" value="15" /></div>
+                  </div>
+                </div>
+
+                <div class="settings-section">
+                  <div class="settings-section-title">2. Lịch tự động Tải công (Scheduler)</div>
+                  <div class="form-grid-4">
+                    <div class="form-group">
+                      <label>Tự động tải công</label>
+                      <select id="set-autosync-enabled" class="w-full"><option value="false">Tắt</option><option value="true">Bật</option></select>
+                    </div>
+                    <div class="form-group">
+                      <label>Chế độ lịch</label>
+                      <select id="set-autosync-mode" class="w-full"><option value="interval">Theo chu kỳ (phút)</option><option value="fixed_times">Khung giờ cố định</option></select>
+                    </div>
+                    <div class="form-group"><label>Chu kỳ tải (phút)</label><input type="number" id="set-autosync-interval" class="w-full" min="1" value="30" /></div>
+                    <div class="form-group"><label>Khung giờ cố định (VD 08:30,17:45)</label><input type="text" id="set-autosync-fixed" class="w-full" value="08:30,12:30,17:45" /></div>
+                  </div>
+                </div>
+
+                <div class="settings-section">
+                  <div class="settings-section-title">3. Lịch tự động Backup Máy chấm công (user.dat + 1_attlog.dat)</div>
+                  <div class="form-grid-4">
+                    <div class="form-group">
+                      <label>Tự động Backup máy MCC</label>
+                      <select id="set-autobackup-enabled" class="w-full"><option value="false">Tắt</option><option value="true">Bật</option></select>
+                    </div>
+                    <div class="form-group"><label>Giờ Backup hàng ngày</label><input type="time" id="set-autobackup-time" class="w-full" value="23:00" /></div>
+                    <div class="form-group"><label>Số bản giữ lại mỗi máy</label><input type="number" id="set-autobackup-keep" class="w-full" min="1" max="100" value="10" /></div>
+                  </div>
+                </div>
+
+                <button type="submit" class="btn btn-primary">Lưu toàn bộ cài đặt</button>
+              </form>
+            </div>
+
+            <div class="card admin-only" id="users-card">
+              <div class="card-header">
+                <div class="card-title">Quản lý Tài khoản đăng nhập (Admin)</div>
+                <button class="btn btn-primary btn-sm" id="btn-add-user">+ Thêm tài khoản</button>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Tên đăng nhập</th><th>Họ tên</th><th>Quyền</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+                  <tbody id="users-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <!-- 9. AUDIT LOGS (MENU RIÊNG) -->
+          <section id="page-audit-logs" class="page hidden">
+            <div class="card admin-only" id="audit-card">
+              <div class="card-header">
+                <div class="card-title">Nhật ký thao tác hệ thống (Audit Log)</div>
+                <button class="btn btn-secondary btn-sm" id="btn-refresh-audit">Làm mới</button>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead><tr><th>Thời gian</th><th>Tài khoản</th><th>Hành động</th><th>Đối tượng</th><th>Chi tiết</th></tr></thead>
+                  <tbody id="audit-tbody"></tbody>
+                </table>
+              </div>
+              <div class="pagination" id="audit-pagination"></div>
+            </div>
+          </section>
+        </main>
+
+        <!-- RIGHT SIDEBAR -->
+        <aside class="right-sidebar">
+          <div class="rs-card">
+            <div class="rs-header">
+              <span>Máy chấm công (Online)</span>
+              <button class="btn btn-secondary btn-sm" id="btn-rs-check-online">Kiểm tra</button>
+            </div>
+            <div class="rs-list" id="rs-devices-list"></div>
+          </div>
+
+          <div class="rs-card">
+            <div class="rs-header">
+              <span>Báo lỗi &amp; Cảnh báo</span>
+              <button class="btn btn-secondary btn-sm" id="btn-rs-refresh">Làm mới</button>
+            </div>
+            <div class="rs-list" id="rs-errors-list"></div>
+          </div>
+
+          <div class="rs-card">
+            <div class="rs-header">
+              <span>Chấm công gần đây</span>
+            </div>
+            <div class="rs-recent-feed" id="rs-recent-list"></div>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal chung -->
+  <div class="modal-backdrop" id="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <span id="modal-title">Tiêu đề</span>
+        <button class="btn btn-secondary btn-sm" id="modal-close">✕</button>
+      </div>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <script src="/js/api.js"></script>
+  <script src="/js/app.js"></script>
+</body>
+</html>
