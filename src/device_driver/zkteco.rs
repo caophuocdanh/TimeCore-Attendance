@@ -143,7 +143,7 @@ impl ZktecoDriver {
         Self::read_tcp_packet(stream).await
     }
 
-    fn make_commkey(key: i32, session_id: u16) -> [u8; 4] {
+    fn build_commkey_base(key: i32, session_id: u16) -> [u8; 4] {
         let mut k: u32 = 0;
         let key_u = key as u32;
         for i in 0..32 {
@@ -159,12 +159,19 @@ impl ZktecoDriver {
         bytes[1] ^= b'K';
         bytes[2] ^= b'S';
         bytes[3] ^= b'O';
-        let h0 = u16::from_le_bytes([bytes[0], bytes[1]]) ^ 0x5050;
-        let h1 = u16::from_le_bytes([bytes[2], bytes[3]]) ^ 0x5050;
-        let mut out = [0u8; 4];
-        out[0..2].copy_from_slice(&h1.to_le_bytes());
-        out[2..4].copy_from_slice(&h0.to_le_bytes());
-        out
+        [bytes[2], bytes[3], bytes[0], bytes[1]]
+    }
+
+    fn make_commkey(key: i32, session_id: u16) -> [u8; 4] {
+        const TICKS: u8 = 50; // 0x32 theo chuẩn ZKTeco (pyzk)
+        let s = Self::build_commkey_base(key, session_id);
+        [s[0] ^ TICKS, s[1] ^ TICKS, TICKS, s[3] ^ TICKS]
+    }
+
+    fn make_commkey_alt(key: i32, session_id: u16) -> [u8; 4] {
+        const TICKS: u8 = 50;
+        let s = Self::build_commkey_base(key, session_id);
+        [s[0] ^ TICKS, s[1] ^ TICKS, s[2] ^ TICKS, s[3] ^ TICKS]
     }
 
     fn decode_zk_time(val: u32) -> Option<String> {
@@ -449,7 +456,8 @@ impl AttendanceDeviceDriver for ZktecoDriver {
             return Ok(());
         }
 
-        let target = format!("{}:{}", self.cfg.host.trim(), self.cfg.port);
+        let port = if self.cfg.port == 0 { 4370 } else { self.cfg.port };
+        let target = format!("{}:{}", self.cfg.host.trim(), port);
         let mut addrs = timeout(IO_TIMEOUT, lookup_host(&target))
             .await
             .with_context(|| format!("Timeout phân giải địa chỉ {}", target))?
@@ -472,9 +480,29 @@ impl AttendanceDeviceDriver for ZktecoDriver {
         self.session_id = session_id;
 
         if cmd == CMD_ACK_UNAUTH {
-            let auth_payload = Self::make_commkey(self.cfg.comm_key, self.session_id);
-            let (auth_cmd, _, _) = self.send_command(CMD_AUTH, &auth_payload).await?;
-            if auth_cmd != CMD_ACK_OK {
+            let mut authed = false;
+            for payload in [
+                Self::make_commkey(self.cfg.comm_key, self.session_id),
+                Self::make_commkey_alt(self.cfg.comm_key, self.session_id),
+            ] {
+                if let Ok((auth_cmd, _, _)) = self.send_command(CMD_AUTH, &payload).await {
+                    if auth_cmd == CMD_ACK_OK {
+                        authed = true;
+                        break;
+                    }
+                }
+            }
+
+            // Nếu CommKey = 0 (mặc định) và máy không bắt buộc xác thực khi đọc trực tiếp
+            if !authed && self.cfg.comm_key == 0 {
+                if let Ok((ver_cmd, _, _)) = self.send_command(CMD_VERSION, &[]).await {
+                    if ver_cmd == CMD_ACK_OK || ver_cmd == CMD_ACK_DATA {
+                        authed = true;
+                    }
+                }
+            }
+
+            if !authed {
                 self.stream = None;
                 bail!("Sai mã bảo mật (CommKey) của máy chấm công");
             }
@@ -881,5 +909,23 @@ impl AttendanceDeviceDriver for ZktecoDriver {
             bail!("Đồng bộ giờ thất bại (cmd={})", cmd);
         }
         Ok(target.format("%Y-%m-%d %H:%M:%S").to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_make_commkey_ticks_50() {
+        // Với key = 0, session_id = 0:
+        // bytes = [0 ^ 'Z', 0 ^ 'K', 0 ^ 'S', 0 ^ 'O'] = [0x5A, 0x4B, 0x53, 0x4F]
+        // swapped = [0x53, 0x4F, 0x5A, 0x4B]
+        // XOR ticks=50 (0x32): [0x53^0x32, 0x4F^0x32, 0x32, 0x4B^0x32] = [0x61, 0x7D, 0x32, 0x79]
+        let out = ZktecoDriver::make_commkey(0, 0);
+        assert_eq!(out, [0x61, 0x7D, 0x32, 0x79]);
+
+        let alt = ZktecoDriver::make_commkey_alt(0, 0);
+        assert_eq!(alt, [0x61, 0x7D, 0x5A ^ 0x32, 0x79]);
     }
 }

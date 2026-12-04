@@ -1,3 +1,4 @@
+pub mod adms;
 pub mod attendance;
 pub mod audit;
 pub mod backups;

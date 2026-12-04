@@ -25,6 +25,10 @@ pub struct DeviceDto {
     pub is_active: i64,
     pub last_sync_at: Option<String>,
     pub created_at: String,
+    pub serial_number: String,
+    pub connection_mode: String,
+    pub last_heartbeat_at: Option<String>,
+    pub adms_push_version: String,
 }
 
 impl From<&DeviceDto> for DeviceConfig {
@@ -48,6 +52,8 @@ pub struct DeviceUpsertRequest {
     pub comm_key: Option<i64>,
     pub driver_type: Option<String>,
     pub is_active: Option<i64>,
+    pub serial_number: Option<String>,
+    pub connection_mode: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -121,46 +127,87 @@ pub fn router() -> Router<AppState> {
         .route("/api/sync-histories", get(list_sync_histories))
 }
 
+pub const DEVICE_SELECT_COLS: &str = "id, name, host, port, comm_key, driver_type, is_active, last_sync_at, created_at, serial_number, connection_mode, last_heartbeat_at, adms_push_version";
+
+fn normalize_connection_mode(mode: Option<&str>) -> &'static str {
+    match mode.unwrap_or("pull").trim().to_lowercase().as_str() {
+        "adms" => "adms",
+        "both" => "both",
+        _ => "pull",
+    }
+}
+
+fn is_recent_heartbeat(last_heartbeat_at: Option<&str>) -> bool {
+    let Some(ts) = last_heartbeat_at.map(str::trim).filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    let Ok(dt) = chrono::NaiveDateTime::parse_from_str(ts, "%Y-%m-%d %H:%M:%S") else {
+        return false;
+    };
+    let diff = chrono::Local::now().naive_local() - dt;
+    diff.num_seconds() <= 180
+}
+
 pub async fn get_device_by_id(
     pool: &SqlitePool,
     id: i64,
 ) -> Result<DeviceDto, (StatusCode, Json<serde_json::Value>)> {
-    sqlx::query_as::<_, DeviceDto>(
-        "SELECT id, name, host, port, comm_key, driver_type, is_active, last_sync_at, created_at FROM devices WHERE id = ?",
-    )
-    .bind(id)
-    .fetch_optional(pool)
-    .await
-    .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": e.to_string() }))))?
-    .ok_or_else(|| (StatusCode::NOT_FOUND, Json(serde_json::json!({ "error": "Không tìm thấy máy chấm công" }))))
+    let sql = format!("SELECT {} FROM devices WHERE id = ?", DEVICE_SELECT_COLS);
+    sqlx::query_as::<_, DeviceDto>(&sql)
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": e.to_string() }))))?
+        .ok_or_else(|| (StatusCode::NOT_FOUND, Json(serde_json::json!({ "error": "Không tìm thấy máy chấm công" }))))
 }
 
 pub async fn list_devices_with_status(
     pool: &SqlitePool,
     manager: &DeviceConnectionManager,
 ) -> Result<Vec<DeviceWithStatusDto>, sqlx::Error> {
-    let rows = sqlx::query_as::<_, DeviceDto>(
-        "SELECT id, name, host, port, comm_key, driver_type, is_active, last_sync_at, created_at FROM devices WHERE driver_type != 'mock' ORDER BY id ASC",
-    )
-    .fetch_all(pool)
-    .await?;
+    let sql = format!(
+        "SELECT {} FROM devices WHERE driver_type != 'mock' ORDER BY id ASC",
+        DEVICE_SELECT_COLS
+    );
+    let rows = sqlx::query_as::<_, DeviceDto>(&sql)
+        .fetch_all(pool)
+        .await?;
 
     let statuses = manager.get_all_statuses().await;
     Ok(rows
         .into_iter()
         .map(|d| {
             let st = statuses.get(&d.id).cloned().unwrap_or_default();
-            let online_status = match st.online {
-                Some(true) => "online".to_string(),
-                Some(false) => "offline".to_string(),
-                None => "unknown".to_string(),
+            let adms_on = (d.connection_mode == "adms" || d.connection_mode == "both")
+                && is_recent_heartbeat(d.last_heartbeat_at.as_deref());
+            let (online_status, last_checked_at, status_message) = if d.connection_mode == "adms" {
+                if adms_on {
+                    (
+                        "online".to_string(),
+                        d.last_heartbeat_at.clone(),
+                        "ADMS Online (Heartbeat)".to_string(),
+                    )
+                } else {
+                    (
+                        "offline".to_string(),
+                        d.last_heartbeat_at.clone(),
+                        "ADMS chờ kết nối từ máy".to_string(),
+                    )
+                }
+            } else {
+                let online = match st.online {
+                    Some(true) => "online".to_string(),
+                    Some(false) => if adms_on { "online".to_string() } else { "offline".to_string() },
+                    None => if adms_on { "online".to_string() } else { "unknown".to_string() },
+                };
+                (online, st.last_checked_at, st.last_message)
             };
             DeviceWithStatusDto {
                 device: d,
                 online_status,
                 is_tcp_connected: st.is_tcp_connected,
-                last_checked_at: st.last_checked_at,
-                status_message: st.last_message,
+                last_checked_at,
+                status_message,
             }
         })
         .collect())
@@ -178,13 +225,14 @@ async fn list_devices(
 }
 
 pub async fn connect_all_active_devices(pool: &SqlitePool, manager: &DeviceConnectionManager) {
-    let devices = sqlx::query_as::<_, DeviceDto>(
-        "SELECT id, name, host, port, comm_key, driver_type, is_active, last_sync_at, created_at
-         FROM devices WHERE is_active = 1 AND driver_type != 'mock' ORDER BY id ASC",
-    )
-    .fetch_all(pool)
-    .await
-    .unwrap_or_default();
+    let sql = format!(
+        "SELECT {} FROM devices WHERE is_active = 1 AND driver_type != 'mock' AND connection_mode != 'adms' ORDER BY id ASC",
+        DEVICE_SELECT_COLS
+    );
+    let devices = sqlx::query_as::<_, DeviceDto>(&sql)
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default();
 
     let timeout_mins = get_idle_timeout_minutes(pool).await;
     let mut handles = Vec::with_capacity(devices.len());
@@ -479,8 +527,10 @@ async fn create_device(
         ));
     }
     let pool = state.get_pool().await;
+    let sn = req.serial_number.as_deref().unwrap_or("").trim().to_string();
+    let conn_mode = normalize_connection_mode(req.connection_mode.as_deref());
     let res = sqlx::query(
-        "INSERT INTO devices (name, host, port, comm_key, driver_type, is_active) VALUES (?, ?, ?, ?, ?, ?)",
+        "INSERT INTO devices (name, host, port, comm_key, driver_type, is_active, serial_number, connection_mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(req.name.trim())
     .bind(req.host.trim())
@@ -488,6 +538,8 @@ async fn create_device(
     .bind(req.comm_key.unwrap_or(0))
     .bind(driver.as_str())
     .bind(if req.is_active.unwrap_or(1) != 0 { 1 } else { 0 })
+    .bind(&sn)
+    .bind(conn_mode)
     .execute(&pool)
     .await
     .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({ "error": e.to_string() }))))?;
@@ -516,8 +568,10 @@ async fn update_device(
         ));
     }
     let pool = state.get_pool().await;
+    let sn = req.serial_number.as_deref().unwrap_or("").trim().to_string();
+    let conn_mode = normalize_connection_mode(req.connection_mode.as_deref());
     sqlx::query(
-        "UPDATE devices SET name = ?, host = ?, port = ?, comm_key = ?, driver_type = ?, is_active = ? WHERE id = ?",
+        "UPDATE devices SET name = ?, host = ?, port = ?, comm_key = ?, driver_type = ?, is_active = ?, serial_number = ?, connection_mode = ? WHERE id = ?",
     )
     .bind(req.name.trim())
     .bind(req.host.trim())
@@ -525,6 +579,8 @@ async fn update_device(
     .bind(req.comm_key.unwrap_or(0))
     .bind(driver.as_str())
     .bind(if req.is_active.unwrap_or(1) != 0 { 1 } else { 0 })
+    .bind(&sn)
+    .bind(conn_mode)
     .bind(id)
     .execute(&pool)
     .await
@@ -801,13 +857,14 @@ async fn fetch_all_employees(
     body: Option<Json<MultiDeviceRequest>>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
     let pool = state.get_pool().await;
-    let all_devs = sqlx::query_as::<_, DeviceDto>(
-        "SELECT id, name, host, port, comm_key, driver_type, is_active, last_sync_at, created_at
-         FROM devices WHERE is_active = 1 ORDER BY id ASC",
-    )
-    .fetch_all(&pool)
-    .await
-    .unwrap_or_default();
+    let sql = format!(
+        "SELECT {} FROM devices WHERE is_active = 1 AND connection_mode != 'adms' ORDER BY id ASC",
+        DEVICE_SELECT_COLS
+    );
+    let all_devs = sqlx::query_as::<_, DeviceDto>(&sql)
+        .fetch_all(&pool)
+        .await
+        .unwrap_or_default();
 
     let filter_ids = body.and_then(|b| b.0.device_ids);
     let targets: Vec<DeviceDto> = match filter_ids {
@@ -921,6 +978,28 @@ async fn push_employees_to_devices(
     let mut results = Vec::new();
     for dev_id in &req.device_ids {
         if let Ok(dev) = get_device_by_id(&pool, *dev_id).await {
+            if dev.connection_mode == "adms" && !dev.serial_number.trim().is_empty() {
+                let mut queued = 0usize;
+                for emp in &employees_to_push {
+                    let cmd = format!(
+                        "DATA UPDATE USERINFO PIN={}\tName={}\tPri={}\tPasswd={}\tCard={}",
+                        emp.emp_code,
+                        emp.full_name,
+                        if opts.sync_privilege { emp.privilege } else { 0 },
+                        if opts.sync_password { emp.password.as_str() } else { "" },
+                        emp.card_number
+                    );
+                    if crate::routes::adms::queue_adms_command(&pool, dev.id, &dev.serial_number, &cmd)
+                        .await
+                        .is_ok()
+                    {
+                        queued += 1;
+                    }
+                }
+                ok_count += 1;
+                results.push(format!("{}: đã xếp hàng ADMS {} NV", dev.name, queued));
+                continue;
+            }
             let cfg = DeviceConfig::from(&dev);
             match state
                 .device_manager
@@ -982,6 +1061,20 @@ async fn delete_user_on_devices(
     let mut msgs = Vec::new();
     for dev_id in &req.device_ids {
         if let Ok(dev) = get_device_by_id(&pool, *dev_id).await {
+            if dev.connection_mode == "adms" && !dev.serial_number.trim().is_empty() {
+                let mut queued = 0usize;
+                for code in &codes {
+                    let cmd = format!("DATA DELETE USERINFO PIN={}", code.trim());
+                    if crate::routes::adms::queue_adms_command(&pool, dev.id, &dev.serial_number, &cmd)
+                        .await
+                        .is_ok()
+                    {
+                        queued += 1;
+                    }
+                }
+                msgs.push(format!("{}: đã xếp hàng ADMS xóa {}/{}", dev.name, queued, codes.len()));
+                continue;
+            }
             let cfg = DeviceConfig::from(&dev);
             let mut del_ok = 0usize;
             let mut last_err = String::new();
@@ -1122,13 +1215,14 @@ pub async fn sync_all_active_devices(
     manager: &DeviceConnectionManager,
     triggered_by: &str,
 ) -> Vec<SyncLogsResult> {
-    let devices = sqlx::query_as::<_, DeviceDto>(
-        "SELECT id, name, host, port, comm_key, driver_type, is_active, last_sync_at, created_at
-         FROM devices WHERE is_active = 1 ORDER BY id ASC",
-    )
-    .fetch_all(pool)
-    .await
-    .unwrap_or_default();
+    let sql = format!(
+        "SELECT {} FROM devices WHERE is_active = 1 AND connection_mode != 'adms' ORDER BY id ASC",
+        DEVICE_SELECT_COLS
+    );
+    let devices = sqlx::query_as::<_, DeviceDto>(&sql)
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default();
 
     let mut results = Vec::new();
     for dev in &devices {

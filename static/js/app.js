@@ -522,10 +522,10 @@
       document.getElementById('devices-tbody').innerHTML = cachedDevices.map(d => `
         <tr>
           <td>${d.id}</td>
-          <td><strong>${d.name}</strong></td>
+          <td><strong>${d.name}</strong>${d.serial_number ? `<div style="font-size:11px;color:var(--muted);">SN: ${d.serial_number}</div>` : ''}</td>
           <td>${d.host}</td>
           <td>${d.port}</td>
-          <td><span class="badge badge-info">${d.driver_type.toUpperCase()}</span></td>
+          <td><span class="badge badge-info">${d.driver_type.toUpperCase()}</span>${d.connection_mode && d.connection_mode !== 'pull' ? ` <span class="badge badge-ok">${d.connection_mode.toUpperCase()}</span>` : ''}</td>
           <td>${d.is_active ? '<span class="badge badge-ok">Bật</span>' : '<span class="badge badge-err">Tắt</span>'}</td>
           <td>${renderOnlineBadge(d)}</td>
           <td>${d.last_sync_at || '-'}</td>
@@ -666,6 +666,18 @@
           <div class="form-group"><label>Port</label><input type="number" id="m-dev-port" class="w-full" value="${dev ? dev.port : 4370}" /></div>
           <div class="form-group"><label>CommKey</label><input type="number" id="m-dev-key" class="w-full" value="${dev ? dev.comm_key : 0}" /></div>
           <div class="form-group">
+            <label>Serial Number (SN - ADMS)</label>
+            <input id="m-dev-sn" class="w-full" value="${dev && dev.serial_number ? dev.serial_number : ''}" placeholder="VD: B1234567890" />
+          </div>
+          <div class="form-group">
+            <label>Chế độ kết nối</label>
+            <select id="m-dev-mode" class="w-full">
+              <option value="pull" ${!dev || dev.connection_mode==='pull'?'selected':''}>Kéo TCP (4370)</option>
+              <option value="adms" ${dev && dev.connection_mode==='adms'?'selected':''}>ADMS Push (HTTP)</option>
+              <option value="both" ${dev && dev.connection_mode==='both'?'selected':''}>Cả hai (TCP + ADMS)</option>
+            </select>
+          </div>
+          <div class="form-group">
             <label>Hệ máy (Driver)</label>
             <select id="m-dev-driver" class="w-full">
               <option value="zkteco" ${!dev || dev.driver_type==='zkteco'?'selected':''}>ZKTeco (Mặc định)</option>
@@ -681,6 +693,9 @@
             </select>
           </div>
         </div>
+        <div style="font-size:12px; color:var(--muted); background:#f8fafc; border:1px solid var(--border); padding:8px 10px; border-radius:6px; margin-bottom:10px;">
+          <strong>Gợi ý ADMS:</strong> Trên máy ZKTeco (Cloud Server Settings), trỏ về máy chủ <code>${window.location.hostname}</code> cổng <code>${window.location.port || 80}</code> (đường dẫn mặc định <code>/iclock</code>).
+        </div>
         <div class="modal-footer"><button type="submit" class="btn btn-primary">Lưu máy</button></div>
       </form>
     `, async () => {
@@ -689,6 +704,8 @@
         host: document.getElementById('m-dev-host').value,
         port: Number(document.getElementById('m-dev-port').value) || 4370,
         comm_key: Number(document.getElementById('m-dev-key').value) || 0,
+        serial_number: document.getElementById('m-dev-sn').value.trim(),
+        connection_mode: document.getElementById('m-dev-mode').value,
         driver_type: document.getElementById('m-dev-driver').value,
         is_active: Number(document.getElementById('m-dev-active').value)
       };

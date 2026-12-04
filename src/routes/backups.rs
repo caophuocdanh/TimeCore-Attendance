@@ -2,7 +2,7 @@ use crate::auth::{AdminUser, AuthUser};
 use crate::device_driver::manager::DeviceConnectionManager;
 use crate::device_driver::{decode_zk_usb_user_and_fp, DeviceConfig};
 use crate::routes::audit::{get_history_page_limit, record_audit, PageQuery, PaginatedResponse};
-use crate::routes::devices::{get_device_by_id, DeviceDto};
+use crate::routes::devices::{get_device_by_id, DeviceDto, DEVICE_SELECT_COLS};
 use crate::routes::settings::{get_idle_timeout_minutes, load_settings_map};
 use crate::state::AppState;
 use axum::{
@@ -181,13 +181,14 @@ pub async fn backup_all_active_devices(
     manager: &DeviceConnectionManager,
     triggered_by: &str,
 ) -> Vec<(String, Result<DeviceBackupDto, String>)> {
-    let devices = sqlx::query_as::<_, DeviceDto>(
-        "SELECT id, name, host, port, comm_key, driver_type, is_active, last_sync_at, created_at
-         FROM devices WHERE is_active = 1 ORDER BY id ASC",
-    )
-    .fetch_all(pool)
-    .await
-    .unwrap_or_default();
+    let sql = format!(
+        "SELECT {} FROM devices WHERE is_active = 1 AND connection_mode != 'adms' ORDER BY id ASC",
+        DEVICE_SELECT_COLS
+    );
+    let devices = sqlx::query_as::<_, DeviceDto>(&sql)
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default();
 
     let mut out = Vec::new();
     for dev in &devices {
@@ -266,12 +267,14 @@ async fn backup_all_or_selected_devices(
     body: Option<Json<BackupSelectedRequest>>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
     let pool = state.get_pool().await;
-    let all_devs = sqlx::query_as::<_, DeviceDto>(
-        "SELECT id, name, host, port, comm_key, driver_type, is_active, last_sync_at, created_at FROM devices ORDER BY id ASC",
-    )
-    .fetch_all(&pool)
-    .await
-    .unwrap_or_default();
+    let sql = format!(
+        "SELECT {} FROM devices WHERE connection_mode != 'adms' ORDER BY id ASC",
+        DEVICE_SELECT_COLS
+    );
+    let all_devs = sqlx::query_as::<_, DeviceDto>(&sql)
+        .fetch_all(&pool)
+        .await
+        .unwrap_or_default();
 
     let filter_ids = body.and_then(|b| b.0.device_ids);
     let targets: Vec<DeviceDto> = match filter_ids {

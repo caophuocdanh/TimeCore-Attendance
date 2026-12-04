@@ -23,6 +23,7 @@ pub fn build_app(state: AppState) -> Router {
 
     Router::new()
         .merge(auth::router())
+        .merge(routes::adms::router())
         .merge(routes::audit::router())
         .merge(routes::backups::router())
         .merge(routes::dashboard::router())
