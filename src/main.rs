@@ -1,13 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use phan_mem_cham_cong::app_config::{AppConfig, APP_VERSION};
-use phan_mem_cham_cong::db::init_db;
-use phan_mem_cham_cong::gui::run_gui;
-use phan_mem_cham_cong::routes::devices::connect_all_active_devices;
-use phan_mem_cham_cong::scheduler::spawn_auto_sync_scheduler;
-use phan_mem_cham_cong::server::build_app;
-use phan_mem_cham_cong::state::AppState;
-use std::net::SocketAddr;
+use timecore_attendance::app_config::AppConfig;
+use timecore_attendance::db::init_db;
+use timecore_attendance::gui::run_gui;
+use timecore_attendance::routes::devices::connect_all_active_devices;
+use timecore_attendance::scheduler::spawn_auto_sync_scheduler;
+use timecore_attendance::state::AppState;
 
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt::init();
@@ -38,22 +36,9 @@ fn main() -> anyhow::Result<()> {
             let p = startup_pool.read().await.clone();
             connect_all_active_devices(&p, &startup_mgr).await;
         });
-
-        let app = build_app(state.clone());
-        let port = cfg.server_port;
-        rt.spawn(async move {
-            let addr = SocketAddr::from(([0, 0, 0, 0], port));
-            tracing::info!("Phần mềm Chấm công v{} đang chạy tại http://localhost:{}", APP_VERSION, port);
-            let listener = tokio::net::TcpListener::bind(addr)
-                .await
-                .expect("Không thể mở cổng Web Server");
-            axum::serve(listener, app)
-                .await
-                .expect("Lỗi chạy Web Server");
-        });
     }
 
-    // Chạy Desktop GUI chuẩn Windows 7 trên luồng chính
+    // Chạy Desktop GUI Windows trên luồng chính (tự động Start Web Server khi mở app)
     run_gui(rt.handle().clone(), state, cfg);
     Ok(())
 }

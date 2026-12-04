@@ -37,7 +37,7 @@ pub fn router() -> Router<AppState> {
 async fn get_version() -> Json<serde_json::Value> {
     Json(serde_json::json!({
         "version": APP_VERSION,
-        "name": "Phần mềm Chấm công Đơn giản"
+        "name": "TimeCore Attendance"
     }))
 }
 

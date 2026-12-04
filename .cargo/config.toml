@@ -1,2 +1,3 @@
 [build]
-target-dir = "F:/cargo-target/phan-mem-cham-cong"
+# Dùng thư mục target/ mặc định trong gốc dự án
+# target-dir = "target"

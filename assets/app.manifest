@@ -3,10 +3,10 @@
   <assemblyIdentity
     version="1.0.0.0"
     processorArchitecture="*"
-    name="PhanMemChamCong"
+    name="TimeCoreAttendance"
     type="win32"
   />
-  <description>Phần mềm Chấm công Đơn giản</description>
+  <description>TimeCore Attendance</description>
   <dependency>
     <dependentAssembly>
       <assemblyIdentity

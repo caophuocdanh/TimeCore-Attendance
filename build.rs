@@ -15,12 +15,39 @@ fn main() {
         if std::path::Path::new("assets/app.manifest").exists() {
             res.set_manifest_file("assets/app.manifest");
         }
-        res.set("ProductName", "Phần mềm Chấm công Đơn giản");
-        res.set("FileDescription", "Phần mềm Chấm công Đơn giản");
+
+        // Cập nhật version dạng số (FILEVERSION / PRODUCTVERSION) cho tab Details trên Windows
+        let yy: u64 = now.format("%y").to_string().parse().unwrap_or(0);
+        let mmdd: u64 = now.format("%m%d").to_string().parse().unwrap_or(0);
+        let hhmm: u64 = now.format("%H%M").to_string().parse().unwrap_or(0);
+        let packed_ver = (yy << 48) | (mmdd << 32) | (hhmm << 16);
+        res.set_version_info(winres::VersionInfo::FILEVERSION, packed_ver);
+        res.set_version_info(winres::VersionInfo::PRODUCTVERSION, packed_ver);
+
+        res.set("ProductName", "TimeCore Attendance");
+        res.set("FileDescription", "TimeCore Attendance");
+        res.set("CompanyName", "DanhCP");
+        res.set("LegalCopyright", "Lưu hành nội bộ");
+        res.set("OriginalFilename", "timecore-attendance.exe");
+        res.set("InternalName", "timecore-attendance");
         res.set("ProductVersion", &version);
         res.set("FileVersion", &version);
-        if let Err(e) = res.compile() {
-            println!("cargo:warning=Không thể nhúng Windows resource (icon/manifest): {}", e);
+        match res.compile() {
+            Ok(_) => {
+                // Khi crate có cả lib.rs và main.rs, linker trên windows-gnu có thể bỏ qua
+                // libresource.a nếu không truyền trực tiếp object/resource vào binary.
+                if let Ok(out_dir) = std::env::var("OUT_DIR") {
+                    for name in ["resource.o", "resource.lib"] {
+                        let p = std::path::Path::new(&out_dir).join(name);
+                        if p.exists() {
+                            println!("cargo:rustc-link-arg-bin=timecore-attendance={}", p.display());
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                println!("cargo:warning=Không thể nhúng Windows resource (icon/manifest): {}", e);
+            }
         }
     }
 }
