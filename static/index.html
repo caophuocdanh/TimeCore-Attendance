@@ -13,14 +13,18 @@
   <div id="toast-container" class="toast-container"></div>
 
   <div class="app-layout">
-    <aside class="sidebar">
+    <div id="sidebar-backdrop" class="sidebar-backdrop" aria-hidden="true"></div>
+    <aside class="sidebar" id="app-sidebar" aria-label="Điều hướng chính">
       <div class="sidebar-brand">
         <span class="sidebar-brand-icon">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2">
             <circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15.5 14"></polyline>
           </svg>
         </span>
-        <span>TimeCore</span>
+        <span style="flex:1;">TimeCore</span>
+        <button type="button" class="sidebar-close-btn" id="btn-close-sidebar" aria-label="Đóng menu">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
       </div>
       <nav class="sidebar-nav">
         <button class="nav-item active" data-page="dashboard">
@@ -67,7 +71,12 @@
 
     <div class="main-area">
       <header class="topbar">
-        <div class="topbar-title" id="page-title">Tổng quan hệ thống</div>
+        <div class="topbar-left">
+          <button type="button" class="menu-toggle-btn" id="btn-toggle-sidebar" aria-label="Mở menu điều hướng" aria-expanded="false" aria-controls="app-sidebar">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+          <div class="topbar-title" id="page-title">Tổng quan hệ thống</div>
+        </div>
         <div class="topbar-user">
           <span id="current-user-label">...</span>
           <span id="current-role-badge" class="role-pill role-user">user</span>
@@ -115,13 +124,38 @@
             <div class="card">
               <div class="card-header">
                 <div class="card-title">Thao tác đồng bộ nhanh</div>
-                <div class="form-row">
-                  <button class="btn btn-primary" id="btn-quick-sync-emp">Tải nhân viên tất cả máy</button>
-                  <button class="btn btn-success" id="btn-quick-sync-all">Tải công tất cả máy</button>
-                  <button class="btn btn-secondary" id="btn-quick-export-report">Xuất báo cáo</button>
-                </div>
+                <span style="font-size:12px; color:var(--muted);">Đồng bộ dữ liệu máy chấm công &amp; báo cáo chỉ với 1 bấm</span>
               </div>
-              <div id="dash-schedule-info" style="font-size: 13px; color: var(--muted);"></div>
+              <div class="quick-actions-grid">
+                <button type="button" class="quick-action-btn qa-primary" id="btn-quick-sync-emp">
+                  <span class="qa-icon">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+                  </span>
+                  <span class="qa-body">
+                    <span class="qa-title">Tải nhân viên tất cả máy</span>
+                    <span class="qa-desc">Đồng bộ hồ sơ &amp; vân tay về phần mềm</span>
+                  </span>
+                </button>
+                <button type="button" class="quick-action-btn qa-success" id="btn-quick-sync-all">
+                  <span class="qa-icon">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                  </span>
+                  <span class="qa-body">
+                    <span class="qa-title">Tải công tất cả máy</span>
+                    <span class="qa-desc">Lấy dữ liệu chấm công mới nhất</span>
+                  </span>
+                </button>
+                <button type="button" class="quick-action-btn qa-neutral" id="btn-quick-export-report">
+                  <span class="qa-icon">
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+                  </span>
+                  <span class="qa-body">
+                    <span class="qa-title">Xuất báo cáo</span>
+                    <span class="qa-desc">Mở trang báo cáo &amp; xuất file Excel</span>
+                  </span>
+                </button>
+              </div>
+              <div id="dash-schedule-info" class="dash-schedule-wrap"></div>
             </div>
 
             <div class="card">
@@ -229,7 +263,7 @@
                   <button class="btn btn-secondary admin-only" id="btn-download-db-2">Tải sao lưu SQLite (.db)</button>
                   <button class="btn btn-primary" id="btn-manual-backup-modal">+ Backup máy thủ công</button>
                   <button class="btn btn-secondary" id="btn-backup-all-devices">Backup tất cả máy</button>
-                  <button class="btn btn-secondary btn-sm" id="btn-refresh-backups">Làm mới</button>
+                  <button class="btn btn-secondary" id="btn-refresh-backups">Làm mới</button>
                 </div>
               </div>
               <div class="table-wrap">
@@ -249,7 +283,7 @@
                 <div class="form-row">
                   <button class="btn btn-secondary" id="btn-sync-multi-emp">Tải NV nhiều máy</button>
                   <button class="btn btn-success" id="btn-sync-all-logs">Tải công tất cả máy</button>
-                  <button class="btn btn-secondary btn-sm" id="btn-refresh-histories">Làm mới</button>
+                  <button class="btn btn-secondary" id="btn-refresh-histories">Làm mới</button>
                 </div>
               </div>
               <div class="table-wrap">
@@ -394,6 +428,7 @@
                     <input type="text" id="rep-emp-filter" placeholder="Tìm nhanh nhân viên..." />
                     <button type="button" class="btn btn-secondary btn-sm" id="btn-emp-select-all">Chọn tất cả</button>
                     <button type="button" class="btn btn-secondary btn-sm" id="btn-emp-clear-all">Bỏ chọn</button>
+                    <label class="multi-emp-only-chk"><input type="checkbox" id="rep-emp-only-selected" /> Chỉ hiện đã chọn</label>
                     <span id="rep-emp-count" style="font-size: 12px; color: var(--muted);">Đã chọn: 0 nhân viên</span>
                   </div>
                   <div id="rep-emp-list" class="multi-emp-list"></div>
@@ -416,12 +451,12 @@
               </div>
               <p style="font-size:13px; color:var(--muted); margin-bottom:12px;">Chọn bảng màu chủ đạo cho giao diện làm việc của bạn (áp dụng ngay lập tức):</p>
               <div class="theme-picker" id="theme-picker">
-                <button type="button" class="theme-swatch" data-theme-val="blue"><span class="theme-dot" style="background:#1d63b8;"></span>Xanh dương</button>
-                <button type="button" class="theme-swatch" data-theme-val="green"><span class="theme-dot" style="background:#15803d;"></span>Xanh lá</button>
-                <button type="button" class="theme-swatch" data-theme-val="red"><span class="theme-dot" style="background:#dc2626;"></span>Đỏ</button>
-                <button type="button" class="theme-swatch" data-theme-val="orange"><span class="theme-dot" style="background:#ea580c;"></span>Cam</button>
-                <button type="button" class="theme-swatch" data-theme-val="yellow"><span class="theme-dot" style="background:#ca8a04;"></span>Vàng</button>
-                <button type="button" class="theme-swatch" data-theme-val="purple"><span class="theme-dot" style="background:#7c3aed;"></span>Tím</button>
+                <button type="button" class="theme-swatch" data-theme-val="blue" title="Xanh dương" aria-label="Xanh dương" style="background:#1d63b8;"></button>
+                <button type="button" class="theme-swatch" data-theme-val="green" title="Xanh lá" aria-label="Xanh lá" style="background:#15803d;"></button>
+                <button type="button" class="theme-swatch" data-theme-val="red" title="Đỏ" aria-label="Đỏ" style="background:#dc2626;"></button>
+                <button type="button" class="theme-swatch" data-theme-val="orange" title="Cam" aria-label="Cam" style="background:#ea580c;"></button>
+                <button type="button" class="theme-swatch" data-theme-val="yellow" title="Vàng" aria-label="Vàng" style="background:#ca8a04;"></button>
+                <button type="button" class="theme-swatch" data-theme-val="purple" title="Tím" aria-label="Tím" style="background:#7c3aed;"></button>
               </div>
             </div>
 
@@ -492,7 +527,7 @@
             <div class="card admin-only" id="audit-card">
               <div class="card-header">
                 <div class="card-title">Nhật ký thao tác hệ thống (Audit Log)</div>
-                <button class="btn btn-secondary btn-sm" id="btn-refresh-audit">Làm mới</button>
+                <button class="btn btn-secondary" id="btn-refresh-audit">Làm mới</button>
               </div>
               <div class="table-wrap">
                 <table>

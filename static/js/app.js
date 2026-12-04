@@ -60,9 +60,13 @@
     setTimeout(() => { if (item.parentNode) item.remove(); }, 4500);
   }
 
-  function openModal(title, html, onSubmit) {
+  function openModal(title, html, onSubmit, options = {}) {
     document.getElementById('modal-title').textContent = title;
     document.getElementById('modal-body').innerHTML = html;
+    const modalEl = document.querySelector('#modal-backdrop .modal');
+    if (modalEl) {
+      modalEl.classList.toggle('modal-wide', Boolean(options.wide));
+    }
     document.getElementById('modal-backdrop').classList.add('open');
     const form = document.querySelector('#modal-body form');
     if (form && onSubmit) {
@@ -75,6 +79,10 @@
 
   function closeModal() {
     document.getElementById('modal-backdrop').classList.remove('open');
+    const modalEl = document.querySelector('#modal-backdrop .modal');
+    if (modalEl) {
+      modalEl.classList.remove('modal-wide');
+    }
   }
   document.getElementById('modal-close').onclick = closeModal;
 
@@ -86,10 +94,24 @@
   document.getElementById('btn-open-change-pw').onclick = () => {
     openModal('Đổi mật khẩu cá nhân', `
       <form>
-        <div class="form-group"><label>Mật khẩu cũ</label><input type="password" id="m-old-pw" class="w-full" required /></div>
-        <div class="form-group"><label>Mật khẩu mới</label><input type="password" id="m-new-pw" class="w-full" required /></div>
-        <div class="form-group"><label>Nhập lại mật khẩu mới</label><input type="password" id="m-new-pw2" class="w-full" required /></div>
-        <div class="modal-footer"><button type="submit" class="btn btn-primary">Cập nhật mật khẩu</button></div>
+        <div class="form-group">
+          <label for="m-old-pw">Mật khẩu hiện tại</label>
+          <input type="password" id="m-old-pw" class="w-full" required />
+        </div>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label for="m-new-pw">Mật khẩu mới</label>
+            <input type="password" id="m-new-pw" class="w-full" required />
+          </div>
+          <div class="form-group">
+            <label for="m-new-pw2">Nhập lại mật khẩu</label>
+            <input type="password" id="m-new-pw2" class="w-full" required />
+          </div>
+        </div>
+        <div class="modal-footer" style="margin-top:6px;">
+          <button type="button" class="btn btn-secondary" id="btn-cancel-pw">Hủy</button>
+          <button type="submit" class="btn btn-primary">Cập nhật</button>
+        </div>
       </form>
     `, async () => {
       const p1 = document.getElementById('m-new-pw').value;
@@ -104,6 +126,7 @@
         showToast('Đổi mật khẩu thành công');
       } catch (e) { showToast(e.message, true); }
     });
+    document.getElementById('btn-cancel-pw')?.addEventListener('click', closeModal);
   };
 
   function renderPagination(containerId, pageData, onPageChange) {
@@ -159,8 +182,31 @@
   document.querySelectorAll('#theme-picker .theme-swatch').forEach(btn => {
     btn.addEventListener('click', () => {
       applyTheme(btn.dataset.themeVal);
-      showToast(`Đã đổi màu giao diện: ${btn.textContent.trim()}`);
+      const label = btn.getAttribute('aria-label') || btn.getAttribute('title') || btn.dataset.themeVal;
+      showToast(`Đã đổi màu giao diện: ${label}`);
     });
+  });
+
+  const toggleSidebarBtn = document.getElementById('btn-toggle-sidebar');
+  const closeSidebarBtn = document.getElementById('btn-close-sidebar');
+  const sidebarBackdrop = document.getElementById('sidebar-backdrop');
+
+  function setSidebarOpen(open) {
+    document.body.classList.toggle('sidebar-open', open);
+    if (toggleSidebarBtn) {
+      toggleSidebarBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+  }
+
+  toggleSidebarBtn?.addEventListener('click', () => {
+    setSidebarOpen(!document.body.classList.contains('sidebar-open'));
+  });
+  closeSidebarBtn?.addEventListener('click', () => setSidebarOpen(false));
+  sidebarBackdrop?.addEventListener('click', () => setSidebarOpen(false));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && document.body.classList.contains('sidebar-open')) {
+      setSidebarOpen(false);
+    }
   });
 
   document.querySelectorAll('.nav-item').forEach(btn => {
@@ -171,6 +217,7 @@
       document.querySelectorAll('.page').forEach(p => p.classList.add('hidden'));
       document.getElementById(`page-${page}`).classList.remove('hidden');
       document.getElementById('page-title').textContent = pageTitles[page] || '';
+      setSidebarOpen(false);
       loadPage(page);
     });
   });
@@ -320,10 +367,23 @@
       : '<tr><td colspan="3" style="color:var(--muted); text-align:center;">Không có cảnh báo thiếu lượt hôm nay</td></tr>';
   }
 
+  function formatFetchLogsSummary(results) {
+    if (!Array.isArray(results) || !results.length) {
+      return 'Không có máy chấm công nào đang bật để tải công.';
+    }
+    const okCount = results.filter(r => r.status === 'success').length;
+    const errCount = results.length - okCount;
+    const totalFetched = results.reduce((acc, r) => acc + (r.records_fetched || 0), 0);
+    const totalInserted = results.reduce((acc, r) => acc + (r.records_inserted || 0), 0);
+    let msg = `Đã tải công từ ${okCount}/${results.length} máy: ${totalFetched} lượt (lưu mới ${totalInserted} lượt)`;
+    if (errCount > 0) msg += ` • ${errCount} máy lỗi`;
+    return msg;
+  }
+
   document.getElementById('btn-quick-sync-all').onclick = async () => {
     try {
       const res = await API.post('/api/devices/fetch-all-logs');
-      showToast(`Đã tải công từ ${res.length} máy chấm công.`);
+      showToast(formatFetchLogsSummary(res));
       loadDashboard();
     } catch (e) { showToast(e.message, true); }
   };
@@ -646,40 +706,50 @@
     btnScanDevices.onclick = () => {
       openModal('Quét máy chấm công trong mạng LAN', `
         <form id="scan-mcc-form">
-          <div class="form-grid-2">
+          <div class="scan-inline-row">
             <div class="form-group">
-              <label>Dải IP /24 (để trống = tự nhận diện LAN)</label>
-              <input id="m-scan-subnet" class="w-full" placeholder="VD: 192.168.1" />
+              <label for="m-scan-subnet">Dải IP /24 hoặc IP máy</label>
+              <input id="m-scan-subnet" class="w-full" placeholder="Tự nhận LAN, VD: 192.168.1 hoặc 192.168.1.201" />
             </div>
             <div class="form-group">
-              <label>Cổng (Port)</label>
-              <input type="number" id="m-scan-port" class="w-full" value="4370" />
+              <label for="m-scan-port">Cổng / Dải cổng</label>
+              <input type="text" id="m-scan-port" class="w-full" value="4370" placeholder="VD: 4370,4371" />
             </div>
-          </div>
-          <div style="display:flex; justify-content:flex-end; margin-bottom:10px;">
             <button type="submit" class="btn btn-primary" id="btn-run-scan-mcc">Bắt đầu quét</button>
           </div>
-          <div id="scan-mcc-results" style="font-size:13px; color:var(--muted);">Nhấn "Bắt đầu quét" để tìm các máy chấm công đang mở cổng 4370 trong mạng LAN.</div>
+          <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; margin-top:8px;">
+            <div style="display:flex; flex-wrap:wrap; gap:6px;">
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-scan-preset-common">Cổng phổ biến (6 cổng)</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-scan-preset-wide">Quét mọi cổng (1 IP)</button>
+            </div>
+            <label class="multi-emp-only-chk"><input type="checkbox" id="m-scan-verify" checked /> Chỉ hiện thiết bị xác thực ZKTeco</label>
+          </div>
+          <div id="scan-mcc-results" class="scan-results-wrap" style="font-size:13px; color:var(--muted);">Nhập dải IP (VD: 192.168.1) hoặc IP máy cụ thể (VD: 192.168.1.201) nếu máy đã đổi cổng, rồi nhấn "Bắt đầu quét".</div>
+          <div class="modal-footer" style="margin-top:14px;">
+            <button type="button" class="btn btn-secondary" id="btn-close-scan-mcc">Đóng</button>
+          </div>
         </form>
       `, async () => {
         const btn = document.getElementById('btn-run-scan-mcc');
         const box = document.getElementById('scan-mcc-results');
         btn.disabled = true;
         btn.textContent = 'Đang quét...';
-        box.innerHTML = '<div style="color:var(--muted);">Đang quét dải IP (1..254), vui lòng chờ vài giây...</div>';
+        box.innerHTML = '<div style="color:var(--muted);">Đang quét mạng LAN, vui lòng chờ...</div>';
         try {
           const subnet = document.getElementById('m-scan-subnet').value.trim();
-          const port = Number(document.getElementById('m-scan-port').value) || 4370;
-          const res = await API.post('/api/devices/scan', { subnet: subnet || undefined, port });
+          const ports = document.getElementById('m-scan-port').value.trim() || '4370';
+          const verify_zkteco = Boolean(document.getElementById('m-scan-verify')?.checked);
+          const res = await API.post('/api/devices/scan', { subnet: subnet || undefined, ports, verify_zkteco });
           if (!document.getElementById('m-scan-subnet').value && res.subnet) {
             document.getElementById('m-scan-subnet').value = res.subnet;
           }
           const list = res.devices || [];
+          const targetDesc = res.target || `${res.subnet}.0/24`;
           if (!list.length) {
-            box.innerHTML = `<div style="color:#991b1b; background:#fee2e2; padding:10px; border-radius:6px;">Không tìm thấy thiết bị nào mở cổng ${res.port} trong dải ${res.subnet}.0/24.</div>`;
+            box.innerHTML = `<div style="color:#991b1b; background:#fee2e2; padding:10px; border-radius:6px;">Không tìm thấy thiết bị nào tại ${targetDesc}.</div>`;
           } else {
             box.innerHTML = `
-              <div style="margin-bottom:6px; font-weight:600; color:#15803d;">Tìm thấy ${list.length} thiết bị trong dải ${res.subnet}.0/24:</div>
+              <div style="margin-bottom:6px; font-weight:600; color:#15803d;">Tìm thấy ${list.length} thiết bị (${targetDesc}):</div>
               <div class="table-wrap">
                 <table>
                   <thead><tr><th>IP</th><th>Port</th><th>Tên máy / Serial</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
@@ -703,6 +773,18 @@
         } finally {
           btn.disabled = false;
           btn.textContent = 'Quét lại';
+        }
+      }, { wide: true });
+      document.getElementById('btn-close-scan-mcc')?.addEventListener('click', closeModal);
+      document.getElementById('btn-scan-preset-common')?.addEventListener('click', () => {
+        document.getElementById('m-scan-port').value = '4370,4371,4372,5005,8000,14370';
+      });
+      document.getElementById('btn-scan-preset-wide')?.addEventListener('click', () => {
+        document.getElementById('m-scan-port').value = '1024-65535';
+        const ipInput = document.getElementById('m-scan-subnet');
+        if (ipInput && ipInput.value.trim().split('.').length < 4) {
+          showToast('Hãy nhập đủ IP máy cần tìm cổng (VD: 192.168.1.201)', true);
+          ipInput.focus();
         }
       });
     };
@@ -780,7 +862,7 @@
   document.getElementById('btn-sync-all-logs').onclick = async () => {
     try {
       const res = await API.post('/api/devices/fetch-all-logs');
-      showToast(`Hoàn tất tải công từ ${res.length} máy.`);
+      showToast(formatFetchLogsSummary(res));
       loadHistories(1); refreshSummaryData();
     } catch (e) { showToast(e.message, true); }
   };
@@ -1336,9 +1418,7 @@
         try {
           const results = await API.post('/api/devices/fetch-all-logs', { device_ids });
           closeModal();
-          const totalFetched = Array.isArray(results) ? results.reduce((acc, r) => acc + (r.records_fetched || 0), 0) : 0;
-          const totalInserted = Array.isArray(results) ? results.reduce((acc, r) => acc + (r.records_inserted || 0), 0) : 0;
-          showToast(`Đã tải ${totalFetched} lượt (lưu mới ${totalInserted} lượt)`);
+          showToast(formatFetchLogsSummary(results));
           loadLogs(1);
           refreshSummaryData();
         } catch (e) { showToast(e.message, true); }
@@ -1395,45 +1475,94 @@
     document.getElementById(tableId).innerHTML = `<thead><tr>${ths}</tr></thead><tbody>${trs}</tbody>`;
   }
 
+  const MULTI_EMP_BATCH = 60;
   let reportEmpList = [];
-  function renderMultiEmpList() {
+  let selectedEmpCodes = new Set();
+  let multiEmpLimit = MULTI_EMP_BATCH;
+  let multiEmpFilterTimer = null;
+
+  function getFilteredReportEmps() {
     const dept = (document.getElementById('rep-emp-dept')?.value || '').trim();
     const keyword = (document.getElementById('rep-emp-filter').value || '').trim().toLowerCase();
-    const container = document.getElementById('rep-emp-list');
-    const prevChecked = new Set(getSelectedEmpCodes());
-    const filtered = reportEmpList.filter(e =>
+    const onlySelected = Boolean(document.getElementById('rep-emp-only-selected')?.checked);
+    return reportEmpList.filter(e =>
       (!dept || (e.department || '') === dept) &&
+      (!onlySelected || selectedEmpCodes.has(e.emp_code)) &&
       (!keyword || e.emp_code.toLowerCase().includes(keyword) || e.full_name.toLowerCase().includes(keyword) || (e.department || '').toLowerCase().includes(keyword))
     );
-    container.innerHTML = filtered.map(e => `
-      <label class="multi-emp-item">
-        <input type="checkbox" class="rep-emp-chk" value="${e.emp_code}" ${prevChecked.has(e.emp_code) ? 'checked' : ''} />
-        <span><strong>${e.emp_code}</strong> - ${e.full_name}${e.department ? ' (' + e.department + ')' : ''}</span>
-      </label>
-    `).join('');
+  }
+
+  function renderMultiEmpList(resetLimit = true) {
+    if (resetLimit) multiEmpLimit = MULTI_EMP_BATCH;
+    const container = document.getElementById('rep-emp-list');
+    const filtered = getFilteredReportEmps();
+    const visible = filtered.slice(0, multiEmpLimit);
+    const remaining = filtered.length - visible.length;
+
+    if (!filtered.length) {
+      container.innerHTML = '<div style="grid-column:1/-1; padding:12px; text-align:center; color:var(--muted); font-size:13px;">Không có nhân viên phù hợp.</div>';
+    } else {
+      container.innerHTML = visible.map(e => `
+        <label class="multi-emp-item" title="${e.emp_code} - ${e.full_name}${e.department ? ' (' + e.department + ')' : ''}">
+          <input type="checkbox" class="rep-emp-chk" value="${e.emp_code}" ${selectedEmpCodes.has(e.emp_code) ? 'checked' : ''} />
+          <span><strong>${e.emp_code}</strong> - ${e.full_name}${e.department ? ' (' + e.department + ')' : ''}</span>
+        </label>
+      `).join('') + (remaining > 0 ? `<div class="multi-emp-load-more"><button type="button" class="btn btn-secondary btn-sm" id="btn-emp-load-more">Hiển thị thêm (+${Math.min(MULTI_EMP_BATCH, remaining)} / còn ${remaining})</button></div>` : '');
+    }
+
     container.querySelectorAll('.rep-emp-chk').forEach(chk => {
-      chk.addEventListener('change', updateSelectedEmpCount);
+      chk.addEventListener('change', () => {
+        if (chk.checked) selectedEmpCodes.add(chk.value);
+        else selectedEmpCodes.delete(chk.value);
+        updateSelectedEmpCount(filtered.length, visible.length);
+      });
     });
-    updateSelectedEmpCount();
+
+    document.getElementById('btn-emp-load-more')?.addEventListener('click', () => {
+      multiEmpLimit += MULTI_EMP_BATCH;
+      renderMultiEmpList(false);
+    });
+
+    updateSelectedEmpCount(filtered.length, visible.length);
   }
 
   function getSelectedEmpCodes() {
-    return Array.from(document.querySelectorAll('.rep-emp-chk:checked')).map(c => c.value);
+    return Array.from(selectedEmpCodes);
   }
 
-  function updateSelectedEmpCount() {
-    document.getElementById('rep-emp-count').textContent = `Đã chọn: ${getSelectedEmpCodes().length} nhân viên`;
+  function updateSelectedEmpCount(totalFiltered, visibleCount) {
+    const countEl = document.getElementById('rep-emp-count');
+    if (!countEl) return;
+    if (typeof totalFiltered === 'number' && typeof visibleCount === 'number' && totalFiltered > visibleCount) {
+      countEl.textContent = `Hiện ${visibleCount}/${totalFiltered} NV | Đã chọn: ${selectedEmpCodes.size}`;
+    } else {
+      countEl.textContent = `Đã chọn: ${selectedEmpCodes.size} nhân viên`;
+    }
   }
 
-  document.getElementById('rep-emp-dept')?.addEventListener('change', renderMultiEmpList);
-  document.getElementById('rep-emp-filter').addEventListener('input', renderMultiEmpList);
+  document.getElementById('rep-emp-dept')?.addEventListener('change', () => renderMultiEmpList(true));
+  document.getElementById('rep-emp-only-selected')?.addEventListener('change', () => renderMultiEmpList(true));
+  document.getElementById('rep-emp-filter').addEventListener('input', () => {
+    clearTimeout(multiEmpFilterTimer);
+    multiEmpFilterTimer = setTimeout(() => renderMultiEmpList(true), 120);
+  });
+  document.getElementById('rep-emp-list')?.addEventListener('scroll', (ev) => {
+    const el = ev.currentTarget;
+    if (el.scrollTop + el.clientHeight >= el.scrollHeight - 40) {
+      const total = getFilteredReportEmps().length;
+      if (multiEmpLimit < total) {
+        multiEmpLimit += MULTI_EMP_BATCH;
+        renderMultiEmpList(false);
+      }
+    }
+  });
   document.getElementById('btn-emp-select-all').onclick = () => {
-    document.querySelectorAll('.rep-emp-chk').forEach(c => { c.checked = true; });
-    updateSelectedEmpCount();
+    getFilteredReportEmps().forEach(e => selectedEmpCodes.add(e.emp_code));
+    renderMultiEmpList(false);
   };
   document.getElementById('btn-emp-clear-all').onclick = () => {
-    document.querySelectorAll('.rep-emp-chk').forEach(c => { c.checked = false; });
-    updateSelectedEmpCount();
+    selectedEmpCodes.clear();
+    renderMultiEmpList(false);
   };
 
   async function loadEmployeesForSelect() {

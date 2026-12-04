@@ -29,15 +29,20 @@ if not exist "target\release\timecore-attendance.exe" (
 
 echo.
 echo [2/2] Dang dong goi vao thu muc dist\ ...
-if exist "dist" (
-    rmdir /s /q "dist"
+tasklist /fi "imagename eq timecore-attendance.exe" | find /i "timecore-attendance.exe" >nul
+if not errorlevel 1 (
+    echo [INFO] Phat hien timecore-attendance.exe dang chay, dang tat tien trinh...
+    taskkill /f /im timecore-attendance.exe >nul 2>&1
+    ping -n 2 127.0.0.1 >nul
 )
-mkdir "dist"
+
+if not exist "dist" mkdir "dist"
+if exist "dist\static" rmdir /s /q "dist\static"
 mkdir "dist\static"
 
 copy /y "target\release\timecore-attendance.exe" "dist\timecore-attendance.exe" >nul
 if errorlevel 1 (
-    echo [LOI] Khong the copy file thuc thi vao dist\
+    echo [LOI] Khong the ghi de dist\timecore-attendance.exe. Hay thoat ung dung dang chay trong dist\ roi thu lai!
     exit /b 1
 )
 

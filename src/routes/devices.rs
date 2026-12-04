@@ -226,6 +226,8 @@ async fn check_all_online(
 pub struct ScanDevicesRequest {
     pub subnet: Option<String>,
     pub port: Option<u16>,
+    pub ports: Option<String>,
+    pub verify_zkteco: Option<bool>,
     pub timeout_ms: Option<u64>,
 }
 
@@ -236,6 +238,59 @@ pub struct ScannedDeviceDto {
     pub device_name: Option<String>,
     pub serial_number: Option<String>,
     pub already_added: bool,
+}
+
+fn parse_ports_spec(spec: Option<&str>, fallback: Option<u16>) -> Result<Vec<u16>, String> {
+    let raw = spec.unwrap_or("").trim();
+    if raw.is_empty() {
+        let p = fallback.unwrap_or(4370);
+        if p == 0 {
+            return Err("Cổng phải nằm trong khoảng 1..65535".to_string());
+        }
+        return Ok(vec![p]);
+    }
+
+    let mut result = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for part in raw.split(|c| c == ',' || c == ';') {
+        let token = part.trim();
+        if token.is_empty() {
+            continue;
+        }
+        if let Some((a, b)) = token.split_once('-') {
+            let start: u16 = a
+                .trim()
+                .parse()
+                .map_err(|_| format!("Cổng bắt đầu không hợp lệ: {}", a.trim()))?;
+            let end: u16 = b
+                .trim()
+                .parse()
+                .map_err(|_| format!("Cổng kết thúc không hợp lệ: {}", b.trim()))?;
+            if start == 0 || start > end {
+                return Err(format!("Dải cổng không hợp lệ: {}", token));
+            }
+            for p in start..=end {
+                if seen.insert(p) {
+                    result.push(p);
+                }
+            }
+        } else {
+            let p: u16 = token
+                .parse()
+                .map_err(|_| format!("Cổng không hợp lệ: {}", token))?;
+            if p == 0 {
+                return Err("Cổng phải lớn hơn 0".to_string());
+            }
+            if seen.insert(p) {
+                result.push(p);
+            }
+        }
+    }
+
+    if result.is_empty() {
+        return Err("Danh sách cổng không được để trống".to_string());
+    }
+    Ok(result)
 }
 
 fn detect_local_subnet() -> String {
@@ -262,22 +317,51 @@ async fn scan_devices_lan(
     use tokio::sync::Semaphore;
 
     let req = body.map(|b| b.0).unwrap_or_default();
-    let raw_subnet = req.subnet.unwrap_or_default().trim().to_string();
-    let subnet = if raw_subnet.is_empty() {
-        detect_local_subnet()
+    let raw_target = req.subnet.unwrap_or_default().trim().to_string();
+
+    let (is_single_ip, subnet_label, hosts): (bool, String, Vec<String>) = if raw_target.is_empty() {
+        let sub = detect_local_subnet();
+        let list = (1..=254u8).map(|i| format!("{}.{}", sub, i)).collect();
+        (false, sub, list)
+    } else if let Ok(ip) = raw_target.parse::<std::net::Ipv4Addr>() {
+        let ip_str = ip.to_string();
+        (true, ip_str.clone(), vec![ip_str])
     } else {
-        let parts: Vec<&str> = raw_subnet.trim_end_matches('.').split('.').collect();
-        if parts.len() >= 3 {
-            format!("{}.{}.{}", parts[0], parts[1], parts[2])
+        let parts: Vec<&str> = raw_target.trim_end_matches('.').split('.').collect();
+        if parts.len() == 3 && parts.iter().all(|p| p.parse::<u8>().is_ok()) {
+            let sub = format!("{}.{}.{}", parts[0], parts[1], parts[2]);
+            let list = (1..=254u8).map(|i| format!("{}.{}", sub, i)).collect();
+            (false, sub, list)
         } else {
             return Err((
                 StatusCode::BAD_REQUEST,
-                Json(serde_json::json!({ "error": "Dải IP không hợp lệ (VD: 192.168.1)" })),
+                Json(serde_json::json!({
+                    "error": "IP / Dải IP không hợp lệ (VD: 192.168.1 hoặc 192.168.1.201)"
+                })),
             ));
         }
     };
-    let port = req.port.unwrap_or(4370);
-    let timeout_ms = req.timeout_ms.unwrap_or(400).clamp(150, 2000);
+
+    let ports = parse_ports_spec(req.ports.as_deref(), req.port).map_err(|msg| {
+        (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": msg })),
+        )
+    })?;
+
+    if !is_single_ip && ports.len() > 32 {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({
+                "error": "Quét cả dải LAN (/24) hỗ trợ tối đa 32 cổng mỗi lượt. Để quét dải cổng rộng hơn, hãy nhập IP cụ thể của máy (VD: 192.168.1.201)."
+            })),
+        ));
+    }
+
+    let verify_zkteco = req.verify_zkteco.unwrap_or(ports.len() > 1);
+    let default_timeout = if is_single_ip { 200 } else { 300 };
+    let timeout_ms = req.timeout_ms.unwrap_or(default_timeout).clamp(100, 2000);
+    let concurrency = if is_single_ip { 256 } else { 128 };
 
     let pool = state.get_pool().await;
     let existing: Vec<(String, i64)> = sqlx::query_as("SELECT host, port FROM devices")
@@ -285,50 +369,52 @@ async fn scan_devices_lan(
         .await
         .unwrap_or_default();
 
-    let sem = Arc::new(Semaphore::new(64));
-    let mut handles = Vec::with_capacity(254);
-    for last in 1..=254u8 {
-        let permit = sem.clone();
-        let host = format!("{}.{}", subnet, last);
-        handles.push(tokio::spawn(async move {
-            let _p = permit.acquire().await.ok()?;
-            let addr = format!("{}:{}", host, port);
-            let conn = tokio::time::timeout(
-                Duration::from_millis(timeout_ms),
-                tokio::net::TcpStream::connect(&addr),
-            )
-            .await;
-            if !matches!(conn, Ok(Ok(_))) {
-                return None;
-            }
+    let sem = Arc::new(Semaphore::new(concurrency));
+    let mut handles = Vec::with_capacity(hosts.len() * ports.len().min(64));
+    for host in &hosts {
+        for &port in &ports {
+            let permit = sem.clone();
+            let host = host.clone();
+            handles.push(tokio::spawn(async move {
+                let _p = permit.acquire().await.ok()?;
+                let addr = format!("{}:{}", host, port);
+                let conn = tokio::time::timeout(
+                    Duration::from_millis(timeout_ms),
+                    tokio::net::TcpStream::connect(&addr),
+                )
+                .await;
+                if !matches!(conn, Ok(Ok(_))) {
+                    return None;
+                }
 
-            let cfg = DeviceConfig {
-                id: 0,
-                name: host.clone(),
-                host: host.clone(),
-                port,
-                comm_key: 0,
-                driver_type: DriverType::Zkteco,
-            };
-            let mut drv = ZktecoDriver::new(cfg);
-            let (device_name, serial_number) = match tokio::time::timeout(
-                Duration::from_millis(2200),
-                drv.get_device_info(),
-            )
-            .await
-            {
-                Ok(Ok(info)) => (info.device_name, info.serial_number),
-                _ => (None, None),
-            };
-            let _ = drv.disconnect().await;
+                let cfg = DeviceConfig {
+                    id: 0,
+                    name: host.clone(),
+                    host: host.clone(),
+                    port,
+                    comm_key: 0,
+                    driver_type: DriverType::Zkteco,
+                };
+                let mut drv = ZktecoDriver::new(cfg);
+                let info_res = tokio::time::timeout(
+                    Duration::from_millis(2200),
+                    drv.get_device_info(),
+                )
+                .await;
+                let _ = drv.disconnect().await;
 
-            Some((host, device_name, serial_number))
-        }));
+                match info_res {
+                    Ok(Ok(info)) => Some((host, port, info.device_name, info.serial_number)),
+                    _ if !verify_zkteco => Some((host, port, None, None)),
+                    _ => None,
+                }
+            }));
+        }
     }
 
     let mut found = Vec::new();
     for h in handles {
-        if let Ok(Some((host, device_name, serial_number))) = h.await {
+        if let Ok(Some((host, port, device_name, serial_number))) = h.await {
             let already_added = existing
                 .iter()
                 .any(|(eh, ep)| eh.trim() == host && *ep == port as i64);
@@ -342,18 +428,34 @@ async fn scan_devices_lan(
         }
     }
 
+    let ports_label = req
+        .ports
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(String::from)
+        .unwrap_or_else(|| ports[0].to_string());
+    let target_label = if is_single_ip {
+        format!("{}:{}", subnet_label, ports_label)
+    } else {
+        format!("{}.0/24:{}", subnet_label, ports_label)
+    };
+
     record_audit(
         &pool,
         &admin.0.username,
         "Quét MCC trong mạng LAN",
-        &format!("{}.0/24:{}", subnet, port),
+        &target_label,
         &format!("Tìm thấy {} thiết bị", found.len()),
     )
     .await;
 
     Ok(Json(serde_json::json!({
-        "subnet": subnet,
-        "port": port,
+        "mode": if is_single_ip { "single_ip" } else { "subnet" },
+        "subnet": subnet_label,
+        "target": target_label,
+        "port": ports[0],
+        "ports_count": ports.len(),
         "devices": found
     })))
 }
@@ -1148,5 +1250,18 @@ mod tests {
         assert_eq!(b.fingerprint_count, 3);
         assert!(std::path::Path::new(&b.file_path).exists());
         let _ = std::fs::remove_file(&b.file_path);
+    }
+
+    #[test]
+    fn test_parse_ports_spec() {
+        assert_eq!(parse_ports_spec(None, None).unwrap(), vec![4370]);
+        assert_eq!(parse_ports_spec(Some(""), Some(5005)).unwrap(), vec![5005]);
+        assert_eq!(
+            parse_ports_spec(Some("4370, 4371, 4370, 4373-4375"), None).unwrap(),
+            vec![4370, 4371, 4373, 4374, 4375]
+        );
+        assert!(parse_ports_spec(Some("0"), None).is_err());
+        assert!(parse_ports_spec(Some("4380-4370"), None).is_err());
+        assert!(parse_ports_spec(Some("abc"), None).is_err());
     }
 }

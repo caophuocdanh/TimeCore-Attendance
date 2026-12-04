@@ -7,6 +7,7 @@ mod win_gui {
     use crate::db::{init_db, update_admin_password};
     use crate::server::build_app;
     use crate::state::AppState;
+    use std::cell::RefCell;
     use std::net::SocketAddr;
     use std::ptr::{null, null_mut};
     use std::time::Duration;
@@ -37,7 +38,7 @@ mod win_gui {
         RegisterClassW, SendMessageW, SetForegroundWindow, SetWindowTextW, ShowWindow,
         TrackPopupMenu, TranslateMessage, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX, BS_GROUPBOX,
         BS_PUSHBUTTON, CW_USEDEFAULT, ES_AUTOHSCROLL, ES_NUMBER, ES_PASSWORD, HICON, ICON_BIG,
-        ICON_SMALL, IDC_ARROW, IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTCOLOR, MB_ICONERROR,
+        ICON_SMALL, IDC_ARROW, IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTCOLOR, LR_SHARED, MB_ICONERROR,
         MB_ICONINFORMATION, MB_OK, MF_SEPARATOR, MF_STRING, MSG, SC_MINIMIZE,
         SW_HIDE, SW_RESTORE, SW_SHOW, TPM_BOTTOMALIGN, TPM_LEFTALIGN, WM_APP, WM_CLOSE,
         WM_COMMAND, WM_CREATE, WM_CTLCOLORSTATIC, WM_DESTROY, WM_LBUTTONDBLCLK, WM_RBUTTONUP,
@@ -49,6 +50,7 @@ mod win_gui {
     const ID_BTN_BROWSE_DB: i32 = 102;
     const ID_BTN_CONNECT_DB: i32 = 103;
     const ID_EDIT_PORT: i32 = 104;
+    const ID_BTN_SAVE_PORT: i32 = 105;
     const ID_EDIT_ADMIN_PASS: i32 = 201;
     const ID_BTN_CHANGE_PASS: i32 = 203;
     const ID_CHK_AUTOSTART: i32 = 301;
@@ -88,7 +90,9 @@ mod win_gui {
         server_handle: Option<JoinHandle<()>>,
     }
 
-    static mut CTX: Option<Box<GuiContext>> = None;
+    thread_local! {
+        static CTX: RefCell<Option<GuiContext>> = const { RefCell::new(None) };
+    }
 
     fn to_wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -121,6 +125,26 @@ mod win_gui {
         if !ctrl.is_null() {
             EnableWindow(ctrl, if enabled { 1 } else { 0 });
         }
+    }
+
+    fn get_rt_and_state() -> Option<(Handle, AppState)> {
+        CTX.with(|c| {
+            c.borrow()
+                .as_ref()
+                .map(|ctx| (ctx.rt.clone(), ctx.state.clone()))
+        })
+    }
+
+    fn get_running_port() -> Option<u16> {
+        CTX.with(|c| {
+            c.borrow().as_ref().and_then(|ctx| {
+                if matches!(ctx.server_status, ServerStatus::Running(_)) {
+                    Some(ctx.cfg.server_port)
+                } else {
+                    None
+                }
+            })
+        })
     }
 
     unsafe fn msg_box(hwnd: HWND, title: &str, msg: &str, is_err: bool) {
@@ -203,6 +227,7 @@ mod win_gui {
             ID_BTN_BROWSE_DB,
             ID_BTN_CONNECT_DB,
             ID_EDIT_PORT,
+            ID_BTN_SAVE_PORT,
             ID_EDIT_ADMIN_PASS,
             ID_BTN_CHANGE_PASS,
             ID_CHK_AUTOSTART,
@@ -316,14 +341,24 @@ mod win_gui {
     ) -> LRESULT {
         match msg {
             WM_CREATE => {
-                if let Some(ctx) = CTX.as_mut() {
-                    let f = ctx.font;
-                    SendMessageW(hwnd, WM_SETICON, ICON_SMALL as WPARAM, ctx.hicon_small as LPARAM);
+                let init_vals = CTX.with(|c| {
+                    c.borrow().as_ref().map(|ctx| {
+                        (
+                            ctx.font,
+                            ctx.hicon_small,
+                            ctx.cfg.db_path.clone(),
+                            ctx.cfg.server_port,
+                            ctx.cfg.minimize_to_tray_on_close,
+                        )
+                    })
+                });
+                if let Some((f, hicon_small, db_path, server_port, minimize_to_tray)) = init_vals {
+                    SendMessageW(hwnd, WM_SETICON, ICON_SMALL as WPARAM, hicon_small as LPARAM);
 
                     // GroupBox 1: Kết nối DB & Mạng
                     create_ctrl(hwnd, "BUTTON", "Cơ sở dữ liệu (SQLite) && Mạng", BS_GROUPBOX as u32, 0, 12, 10, 452, 126, 0, f);
                     create_ctrl(hwnd, "STATIC", "Đường dẫn DB:", 0, 0, 24, 36, 95, 20, 0, f);
-                    create_ctrl(hwnd, "EDIT", &ctx.cfg.db_path, (ES_AUTOHSCROLL as u32) | WS_TABSTOP | WS_BORDER, 0, 120, 33, 250, 22, ID_EDIT_DB_PATH, f);
+                    create_ctrl(hwnd, "EDIT", &db_path, (ES_AUTOHSCROLL as u32) | WS_TABSTOP | WS_BORDER, 0, 120, 33, 250, 22, ID_EDIT_DB_PATH, f);
                     create_ctrl(hwnd, "BUTTON", "Chọn...", (BS_PUSHBUTTON as u32) | WS_TABSTOP, 0, 376, 32, 74, 24, ID_BTN_BROWSE_DB, f);
                     create_ctrl(hwnd, "BUTTON", "Kiểm tra && Kết nối DB", (BS_PUSHBUTTON as u32) | WS_TABSTOP, 0, 120, 64, 160, 26, ID_BTN_CONNECT_DB, f);
 
@@ -331,7 +366,7 @@ mod win_gui {
                     create_ctrl(
                         hwnd,
                         "EDIT",
-                        &ctx.cfg.server_port.to_string(),
+                        &server_port.to_string(),
                         (ES_NUMBER as u32) | (ES_AUTOHSCROLL as u32) | WS_TABSTOP | WS_BORDER,
                         0,
                         130,
@@ -341,7 +376,8 @@ mod win_gui {
                         ID_EDIT_PORT,
                         f,
                     );
-                    create_ctrl(hwnd, "STATIC", "(1 - 65535)", 0, 0, 218, 102, 90, 20, 0, f);
+                    create_ctrl(hwnd, "STATIC", "(1 - 65535)", 0, 0, 216, 102, 72, 20, 0, f);
+                    create_ctrl(hwnd, "BUTTON", "Cập nhật Port", (BS_PUSHBUTTON as u32) | WS_TABSTOP, 0, 294, 97, 106, 25, ID_BTN_SAVE_PORT, f);
 
                     // GroupBox 2: Đổi mật khẩu Admin (nhập 1 lần)
                     create_ctrl(hwnd, "BUTTON", "Đổi mật khẩu đăng nhập Admin (Web UI)", BS_GROUPBOX as u32, 0, 12, 144, 452, 66, 0, f);
@@ -355,7 +391,7 @@ mod win_gui {
                     SendMessageW(chk_auto, BM_SETCHECK, if is_auto_start_enabled() { 1 } else { 0 }, 0);
 
                     let chk_min = create_ctrl(hwnd, "BUTTON", "Thu nhỏ xuống khay hệ thống khi bấm Đóng (X)", (BS_AUTOCHECKBOX as u32) | WS_TABSTOP, 0, 24, 270, 360, 22, ID_CHK_MINIMIZE_CLOSE, f);
-                    SendMessageW(chk_min, BM_SETCHECK, if ctx.cfg.minimize_to_tray_on_close { 1 } else { 0 }, 0);
+                    SendMessageW(chk_min, BM_SETCHECK, if minimize_to_tray { 1 } else { 0 }, 0);
 
                     // Status & Footer Actions
                     create_ctrl(hwnd, "STATIC", "", 0, 0, 14, 314, 450, 22, ID_LBL_STATUS, f);
@@ -364,10 +400,14 @@ mod win_gui {
                     create_ctrl(hwnd, "BUTTON", "Thu nhỏ", (BS_PUSHBUTTON as u32) | WS_TABSTOP, 0, 324, 344, 68, 28, ID_BTN_TO_TRAY, f);
                     create_ctrl(hwnd, "BUTTON", "Thoát", (BS_PUSHBUTTON as u32) | WS_TABSTOP, 0, 398, 344, 66, 28, ID_BTN_EXIT, f);
 
-                    add_tray_icon(hwnd, ctx.hicon_small);
+                    add_tray_icon(hwnd, hicon_small);
 
                     // Luôn tự động Start Web Server khi mở app
-                    start_server(hwnd, ctx);
+                    CTX.with(|c| {
+                        if let Some(ctx) = c.borrow_mut().as_mut() {
+                            start_server(hwnd, ctx);
+                        }
+                    });
                 }
                 0
             }
@@ -377,11 +417,18 @@ mod win_gui {
                 if !status_hwnd.is_null() && target_hwnd == status_hwnd {
                     let hdc = wparam as HDC;
                     SetBkMode(hdc, TRANSPARENT as i32);
-                    let color = match CTX.as_ref().map(|c| &c.server_status) {
-                        Some(ServerStatus::Running(_)) => COLOR_RUNNING,
-                        Some(ServerStatus::Error(_)) => COLOR_ERROR,
-                        _ => COLOR_STOPPED,
-                    };
+                    let color = CTX.with(|c| {
+                        c.try_borrow()
+                            .ok()
+                            .and_then(|r| {
+                                r.as_ref().map(|ctx| match ctx.server_status {
+                                    ServerStatus::Running(_) => COLOR_RUNNING,
+                                    ServerStatus::Error(_) => COLOR_ERROR,
+                                    ServerStatus::Stopped => COLOR_STOPPED,
+                                })
+                            })
+                            .unwrap_or(COLOR_STOPPED)
+                    });
                     SetTextColor(hdc, color);
                     return GetSysColorBrush(COLOR_BTNFACE) as LRESULT;
                 }
@@ -389,15 +436,18 @@ mod win_gui {
             }
             WM_COMMAND => {
                 let id = (wparam & 0xFFFF) as i32;
-                let Some(ctx) = CTX.as_mut() else { return 0; };
 
                 match id {
                     ID_BTN_START_STOP => {
-                        if matches!(ctx.server_status, ServerStatus::Running(_)) {
-                            stop_server(hwnd, ctx);
-                        } else {
-                            start_server(hwnd, ctx);
-                        }
+                        CTX.with(|c| {
+                            if let Some(ctx) = c.borrow_mut().as_mut() {
+                                if matches!(ctx.server_status, ServerStatus::Running(_)) {
+                                    stop_server(hwnd, ctx);
+                                } else {
+                                    start_server(hwnd, ctx);
+                                }
+                            }
+                        });
                     }
                     ID_BTN_BROWSE_DB => {
                         let mut file_buf = [0u16; 512];
@@ -421,22 +471,56 @@ mod win_gui {
                             msg_box(hwnd, "Lỗi", "Đường dẫn DB không được để trống!", true);
                             return 0;
                         }
-                        let rt = ctx.rt.clone();
+                        let Some((rt, state)) = get_rt_and_state() else { return 0; };
                         let res = rt.block_on(init_db(&db_path));
                         match res {
                             Ok(new_pool) => {
-                                let state_pool = ctx.state.pool.clone();
+                                let state_pool = state.pool.clone();
                                 rt.block_on(async {
                                     let mut guard = state_pool.write().await;
                                     *guard = new_pool;
                                 });
-                                ctx.cfg.db_path = db_path;
-                                let _ = ctx.cfg.save(&AppConfig::config_file_path());
+                                CTX.with(|c| {
+                                    if let Some(ctx) = c.borrow_mut().as_mut() {
+                                        ctx.cfg.db_path = db_path;
+                                        let _ = ctx.cfg.save(&AppConfig::config_file_path());
+                                    }
+                                });
                                 msg_box(hwnd, "Thành công", "Kết nối cơ sở dữ liệu SQLite thành công!", false);
                             }
                             Err(e) => {
                                 msg_box(hwnd, "Lỗi kết nối DB", &e.to_string(), true);
                             }
+                        }
+                    }
+                    ID_BTN_SAVE_PORT => {
+                        let port_raw = get_control_text(hwnd, ID_EDIT_PORT).trim().to_string();
+                        let port = match port_raw.parse::<u16>() {
+                            Ok(p) if p >= 1 => p,
+                            _ => {
+                                msg_box(hwnd, "Cảnh báo", "Cổng (Port) phải là số từ 1 đến 65535!", true);
+                                return 0;
+                            }
+                        };
+                        let save_res = CTX.with(|c| {
+                            c.borrow_mut().as_mut().map(|ctx| {
+                                ctx.cfg.server_port = port;
+                                let r = ctx.cfg.save(&AppConfig::config_file_path());
+                                if r.is_ok() {
+                                    apply_server_ui_state(hwnd, ctx);
+                                }
+                                r
+                            })
+                        });
+                        match save_res {
+                            Some(Ok(_)) => msg_box(
+                                hwnd,
+                                "Thành công",
+                                &format!("Đã lưu cổng Web ({}) vào config.json!", port),
+                                false,
+                            ),
+                            Some(Err(e)) => msg_box(hwnd, "Lỗi lưu cấu hình", &e.to_string(), true),
+                            None => {}
                         }
                     }
                     ID_BTN_CHANGE_PASS => {
@@ -445,8 +529,7 @@ mod win_gui {
                             msg_box(hwnd, "Cảnh báo", "Mật khẩu mới tối thiểu 4 ký tự!", true);
                             return 0;
                         }
-                        let rt = ctx.rt.clone();
-                        let state = ctx.state.clone();
+                        let Some((rt, state)) = get_rt_and_state() else { return 0; };
                         let res = rt.block_on(async {
                             let pool = state.get_pool().await;
                             update_admin_password(&pool, &p1).await
@@ -472,12 +555,16 @@ mod win_gui {
                     ID_CHK_MINIMIZE_CLOSE => {
                         let chk = GetDlgItem(hwnd, ID_CHK_MINIMIZE_CLOSE);
                         let checked = SendMessageW(chk, BM_GETCHECK, 0, 0) == 1;
-                        ctx.cfg.minimize_to_tray_on_close = checked;
-                        let _ = ctx.cfg.save(&AppConfig::config_file_path());
+                        CTX.with(|c| {
+                            if let Some(ctx) = c.borrow_mut().as_mut() {
+                                ctx.cfg.minimize_to_tray_on_close = checked;
+                                let _ = ctx.cfg.save(&AppConfig::config_file_path());
+                            }
+                        });
                     }
                     ID_BTN_OPEN_WEB => {
-                        if matches!(ctx.server_status, ServerStatus::Running(_)) {
-                            open_web_ui(ctx.cfg.server_port);
+                        if let Some(port) = get_running_port() {
+                            open_web_ui(port);
                         }
                     }
                     ID_BTN_TO_TRAY => {
@@ -497,8 +584,8 @@ mod win_gui {
                         SetForegroundWindow(hwnd);
                     }
                     _ if id as usize == ID_TRAY_WEB => {
-                        if matches!(ctx.server_status, ServerStatus::Running(_)) {
-                            open_web_ui(ctx.cfg.server_port);
+                        if let Some(port) = get_running_port() {
+                            open_web_ui(port);
                         } else {
                             msg_box(hwnd, "Thông báo", "Web Server đang dừng. Hãy mở cửa sổ cấu hình và bấm Start Server.", true);
                         }
@@ -515,7 +602,12 @@ mod win_gui {
                 DefWindowProcW(hwnd, msg, wparam, lparam)
             }
             WM_CLOSE => {
-                let min_on_close = CTX.as_ref().map(|c| c.cfg.minimize_to_tray_on_close).unwrap_or(true);
+                let min_on_close = CTX.with(|c| {
+                    c.borrow()
+                        .as_ref()
+                        .map(|ctx| ctx.cfg.minimize_to_tray_on_close)
+                        .unwrap_or(true)
+                });
                 if min_on_close {
                     ShowWindow(hwnd, SW_HIDE);
                     return 0;
@@ -549,7 +641,7 @@ mod win_gui {
             }
             WM_DESTROY => {
                 remove_tray_icon(hwnd);
-                if let Some(mut ctx) = CTX.take() {
+                if let Some(mut ctx) = CTX.with(|c| c.borrow_mut().take()) {
                     stop_server(hwnd, &mut ctx);
                     let mgr = ctx.state.device_manager.clone();
                     ctx.rt.block_on(mgr.close_all());
@@ -580,7 +672,7 @@ mod win_gui {
                 IMAGE_ICON,
                 32,
                 32,
-                LR_DEFAULTCOLOR,
+                LR_DEFAULTCOLOR | LR_SHARED,
             ) as HICON;
             if hicon_big.is_null() {
                 hicon_big = LoadIconW(null_mut(), IDI_APPLICATION);
@@ -592,7 +684,7 @@ mod win_gui {
                 IMAGE_ICON,
                 16,
                 16,
-                LR_DEFAULTCOLOR,
+                LR_DEFAULTCOLOR | LR_SHARED,
             ) as HICON;
             if hicon_small.is_null() {
                 hicon_small = hicon_big;
@@ -619,16 +711,18 @@ mod win_gui {
                 font = GetStockObject(DEFAULT_GUI_FONT) as HFONT;
             }
 
-            CTX = Some(Box::new(GuiContext {
-                rt,
-                state,
-                cfg,
-                font,
-                hicon_small,
-                server_status: ServerStatus::Stopped,
-                shutdown_tx: None,
-                server_handle: None,
-            }));
+            CTX.with(|c| {
+                *c.borrow_mut() = Some(GuiContext {
+                    rt,
+                    state,
+                    cfg,
+                    font,
+                    hicon_small,
+                    server_status: ServerStatus::Stopped,
+                    shutdown_tx: None,
+                    server_handle: None,
+                });
+            });
 
             let class_name = to_wide("TimeCoreAttendanceGui");
             let wc = WNDCLASSW {
