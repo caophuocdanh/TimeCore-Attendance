@@ -7,7 +7,9 @@ fn main() {
     println!("cargo:rustc-env=APP_VERSION={}", version);
 
     #[cfg(windows)]
-    {
+    if std::env::var("SKIP_WINRES").is_ok() {
+        println!("cargo:warning=SKIP_WINRES duoc bat: bo qua nhung icon va manifest.");
+    } else {
         let mut res = winres::WindowsResource::new();
         if std::path::Path::new("assets/app.ico").exists() {
             res.set_icon("assets/app.ico");
@@ -36,9 +38,12 @@ fn main() {
             Ok(_) => {
                 // Khi crate có cả lib.rs và main.rs, linker trên windows-gnu có thể bỏ qua
                 // libresource.a nếu không truyền trực tiếp object/resource vào binary.
-                if let Ok(out_dir) = std::env::var("OUT_DIR") {
-                    for name in ["resource.o", "resource.lib"] {
-                        let p = std::path::Path::new(&out_dir).join(name);
+                // Lưu ý: KHÔNG truyền resource.lib trên MSVC vì winres đã tự link, truyền thêm sẽ gây
+                // lỗi duplicate resource (CVTRES CVT1100 / LNK1123).
+                let target_env = std::env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
+                if target_env == "gnu" {
+                    if let Ok(out_dir) = std::env::var("OUT_DIR") {
+                        let p = std::path::Path::new(&out_dir).join("resource.o");
                         if p.exists() {
                             println!("cargo:rustc-link-arg-bin=timecore-attendance={}", p.display());
                         }

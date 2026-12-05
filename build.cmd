@@ -11,6 +11,7 @@ echo ==================================================
 where cargo >nul 2>&1
 if errorlevel 1 (
     echo [LOI] Khong tim thay 'cargo'. Vui long cai dat Rust toolchain truoc.
+pause
     exit /b 1
 )
 
@@ -19,11 +20,13 @@ echo [1/2] Dang build ban release (cargo build --release)...
 cargo build --release
 if errorlevel 1 (
     echo [LOI] Build that bai!
+pause
     exit /b 1
 )
 
 if not exist "target\release\timecore-attendance.exe" (
     echo [LOI] Khong tim thay file target\release\timecore-attendance.exe
+pause
     exit /b 1
 )
 
@@ -58,4 +61,5 @@ echo   Hoan tat. Thu muc phat hanh: %~dp0dist\
 echo   - dist\timecore-attendance.exe
 echo   - dist\static\
 echo ==================================================
+pause
 exit /b 0
